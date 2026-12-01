@@ -42,6 +42,8 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100vh;
+  /* 手机 / 折叠屏的地址栏会伸缩：按当前可见高度算，不多出一截滚动。 */
+  min-height: 100dvh;
   color: var(--text-primary);
 }
 

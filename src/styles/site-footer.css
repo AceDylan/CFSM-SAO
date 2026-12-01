@@ -242,3 +242,10 @@
     gap: 0.38rem;
   }
 }
+
+/* 触屏 / 窄屏 / 减少动效：底栏状态灯不再扩散脉冲。 */
+@media (prefers-reduced-motion: reduce), (max-width: 767px), (hover: none) and (pointer: coarse) {
+  .home-footer-pulse::after {
+    animation: none;
+  }
+}

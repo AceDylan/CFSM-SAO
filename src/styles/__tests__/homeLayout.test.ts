@@ -82,4 +82,28 @@ describe("home responsive layout contracts", () => {
     expect(routerSource).not.toMatch(/const Home\s*=\s*lazy/);
     expect(routerSource).toContain("element: <Home />");
   });
+
+  it("stills every looping repaint-heavy animation on touch, narrow and reduced-motion screens", () => {
+    const calm = "@media (prefers-reduced-motion: reduce), (max-width: 767px), (hover: none) and (pointer: coarse)";
+    const blocks = homeCss.split(calm).slice(1).map((rest) => rest.slice(0, rest.indexOf("\n}\n")));
+    expect(blocks.length).toBeGreaterThanOrEqual(2);
+    const calmCss = blocks.join("\n");
+    // 星核：刻度环、虚线环、光弧、轨道点全部静止，扫描扇面不画。
+    for (const part of [".hub-core__ticks", ".hub-core__dash", ".hub-core__arcs", ".hub-core__orbit"]) {
+      expect(calmCss).toContain(part);
+    }
+    expect(calmCss).toMatch(/\.hub-core__sweep \{\s*display: none;/);
+    // 卡片里的循环：极光文字、带宽圆点光晕、续费红点、矩阵离线方块。
+    for (const part of [".aurora-text-layer-only", ".is-bandwidth-badge .mao-status-dot", ".renewal-reminder-dot", ".mao-heatmap-cell.is-offline"]) {
+      expect(calmCss).toContain(part);
+    }
+  });
+
+  it("lays the Hub overview out by available width, with a two-column band for foldables", () => {
+    expect(homeCss).toMatch(/@media \(min-width: 600px\) and \(max-width: 899px\) \{\s*\.mao-dashboard-hero\.is-deck \{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+    expect(homeCss).toMatch(/@media \(max-width: 599px\) \{\s*\.mao-dashboard-hero\.is-deck \{\s*grid-template-columns: minmax\(0, 1fr\);/);
+    expect(homeCss).not.toContain("@media (max-width: 720px) {\n  .mao-dashboard-hero.is-deck");
+    expect(homeCss).toMatch(/\.node-grid-auto \{\s*--node-grid-min: 272px;/);
+    expect(nodeGridSource).toContain("var(--node-grid-min, ${minColumnWidth}px)");
+  });
 });

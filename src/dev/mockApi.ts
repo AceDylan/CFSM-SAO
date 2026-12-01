@@ -33,6 +33,8 @@ interface MockServer {
   is_hidden: "0" | "1";
   gpu?: string;
   offline?: boolean;
+  /** 允许关机的节点（后台关了离线通知）：离线时主题显示「待机」。 */
+  standby?: boolean;
   highLoad?: boolean;
 }
 
@@ -148,6 +150,7 @@ const BASE_SERVERS: MockServer[] = [
     sort_order: 40,
     is_hidden: "0",
     offline: true,
+    standby: true,
   },
   // 5. 美国洛杉矶
   {
@@ -1004,6 +1007,7 @@ function buildServerPayload(server: MockServer, index: number) {
     reset_day: server.reset_day,
     report_interval: 60,
     is_hidden: server.is_hidden,
+    offline_notify_disabled: server.standby ? "1" : "0",
     sort_order: server.sort_order,
 
     cpu,
@@ -1297,6 +1301,25 @@ export function installDevMockApi() {
           display_mode: "bar",
         },
       });
+    }
+
+    // 域名监控卡片（后台 list_domains）：已过期 / 临期 / 查询失败 / 到期日未知 / 正常各来一个，查询失败的故意排第 4。
+    if (url.pathname === "/admin/api" && init?.method?.toUpperCase() === "POST") {
+      const body = JSON.parse(String(init.body ?? "{}")) as { action?: string };
+      if (body.action === "list_domains") {
+        const checked = Date.now() - 42 * 60_000;
+        return json({
+          success: true,
+          domains: [
+            { name: "old-brand.example", note: "旧品牌", registrar: "Example Registrar", status: "client transfer prohibited", expire_date: daysFromNow(-4), last_checked: checked, last_error: "" },
+            { name: "shop.example", note: "商城", registrar: "Example Registrar", status: "client transfer prohibited", expire_date: daysFromNow(12), last_checked: checked, last_error: "" },
+            { name: "blog.example", note: "", registrar: "Example Registrar", status: "", expire_date: daysFromNow(140), last_checked: checked, last_error: "" },
+            { name: "status.example", note: "监控页", registrar: "Another Registrar", status: "", expire_date: daysFromNow(260), last_checked: checked, last_error: "RDAP: HTTP 503; WHOIS: no expiration" },
+            { name: "mail.example", note: "", registrar: "Another Registrar", status: "", expire_date: daysFromNow(330), last_checked: checked, last_error: "" },
+            { name: "lab.example", note: "试验", registrar: "", status: "", expire_date: "", last_checked: 0, last_error: "" },
+          ],
+        });
+      }
     }
 
     if (url.pathname === "/api/server") {

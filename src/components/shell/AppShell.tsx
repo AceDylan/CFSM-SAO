@@ -74,7 +74,7 @@ export function AppShell() {
   }, [isCheckingShell, isPrivateVisitor]);
 
   return (
-    <div className="relative flex min-h-screen flex-col">
+    <div className="relative flex min-h-dvh flex-col">
       <TurnstileGate />
       {/* SAO 风格顶部导航 Bar 框架 */}
       <header className="mao-top-nav-bar">

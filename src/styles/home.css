@@ -4054,20 +4054,20 @@
   }
 }
 
-@media (hover: none) {
+/* 触屏 / 窄屏 / 减少动效：星核整体静止（刻度环、光弧、轨道点照样画着，只是不转），去掉滤镜和扫描扇面。
+   SVG 内层的旋转、锥形渐变扫光和 drop-shadow 每帧都要重绘，在折叠屏上会让外层 Hub 的侧栏闪烁；
+   这里看指针类型而不只看宽度：折叠屏内屏 ≥768px 进桌面布局，但它是触屏。 */
+@media (prefers-reduced-motion: reduce), (max-width: 767px), (hover: none) and (pointer: coarse) {
+  .hub-core__ticks,
+  .hub-core__dash,
   .hub-core__arcs,
   .hub-core__orbit {
+    animation: none;
     filter: none;
   }
 
   .hub-core__sweep {
     display: none;
-  }
-
-  .hub-core__ticks,
-  .hub-core__dash,
-  .hub-core__orbit {
-    animation: none;
   }
 }
 
@@ -4077,7 +4077,9 @@
   }
 }
 
-/* Hub 内嵌总览：域名 · 星核 · 集群三栏，星核居中。窄屏叠成一列，星核放最上面。 */
+/* Hub 内嵌总览，按本框的可用宽度分档（Hub 侧栏已经扣掉了）：
+   ≥1200 域名 · 星核 · 集群三栏并带曲线；900–1199 三栏、曲线收起只留读数；
+   600–899（折叠屏内屏 / 小平板）星核单独一行居中，域名与集群两列；<600 单列，星核在最上面。 */
 .mao-dashboard-hero.is-deck {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -4119,7 +4121,20 @@
   }
 }
 
-@media (max-width: 720px) {
+@media (min-width: 600px) and (max-width: 899px) {
+  .mao-dashboard-hero.is-deck {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mao-dashboard-hero.is-deck .hub-core {
+    grid-column: 1 / -1;
+    order: -1;
+    justify-self: center;
+    width: clamp(156px, 22vw, 192px);
+  }
+}
+
+@media (max-width: 599px) {
   .mao-dashboard-hero.is-deck {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -4494,6 +4509,14 @@
   opacity: 0.7;
 }
 
+/* 窄屏：进度条让一点给节点名，长名字少截一截。 */
+@media (max-width: 599px) {
+  .resource-peak {
+    grid-template-columns: 30px minmax(32px, 0.7fr) minmax(0, 1fr) 46px 12px;
+    gap: 6px;
+  }
+}
+
 .resource-peak-bar {
   height: 6px;
   border-radius: 999px;
@@ -4543,5 +4566,49 @@
   .resource-peak,
   .resource-peak-fill {
     transition: none;
+  }
+}
+
+/* 卡片里的无限循环动效，同星核一样按指针 / 宽度 / 减少动效关掉，只留静态外观：
+   用户名的极光流动（background-position）、带宽评级圆点的光晕呼吸（box-shadow）、
+   续费提醒红点的呼吸、方格矩阵里离线方块的脉冲（每格一个合成层，折叠屏上显存吃紧）。 */
+@media (prefers-reduced-motion: reduce), (max-width: 767px), (hover: none) and (pointer: coarse) {
+  .dia-text-reveal-repeat,
+  .aurora-text-layer-only {
+    animation: none;
+  }
+
+  .dia-text-reveal-repeat {
+    background-position: -150% 0;
+  }
+
+  /* 先淡入一次，不再流动。 */
+  .aurora-text-layer-animated {
+    animation: aurora-fade-in 1s ease-in-out calc(var(--dia-delay, 0.2s) + var(--dia-duration, 2.5s) - 0.8s) 1 forwards;
+  }
+
+  .overview-card-rating.is-bandwidth-badge .mao-status-dot {
+    animation: none;
+  }
+
+  .renewal-reminder-dot,
+  .renewal-reminder-dot::after {
+    animation: none;
+  }
+
+  .renewal-reminder-dot {
+    opacity: 1;
+    transform: none;
+  }
+
+  :root .mao-matrix-section[data-palette] .mao-heatmap-cell.is-offline.is-offline.is-offline:not(.is-sao-pixel):not(.is-sao-beam):not(.is-sao-bg):not(.is-sao-unlit) {
+    animation: none !important;
+  }
+}
+
+/* 600–899（折叠屏内屏 / 小平板）：大卡、紧凑卡的列宽下限放到 272px，排得下两列（单列会把一张卡拉成 700px 宽）。 */
+@media (min-width: 600px) and (max-width: 899px) {
+  .node-grid-auto {
+    --node-grid-min: 272px;
   }
 }

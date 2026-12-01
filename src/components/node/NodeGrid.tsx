@@ -1243,12 +1243,13 @@ export function NodeGrid() {
   const isMini = mode === "mini";
   const isList = mode === "list";
   const { className: gridClassName, minColumnWidth } = GRID_LAYOUT[mode];
-  const gridWrapClassName = isMini ? `${gridClassName} node-grid-mini` : gridClassName;
+  const gridWrapClassName = isMini ? `${gridClassName} node-grid-mini` : `${gridClassName} node-grid-auto`;
+  // 列宽下限走 CSS 变量：600–899（折叠屏内屏 / 小平板）由 home.css 调低，保证排得下两列。
   const gridStyle = isList
     ? undefined
     : isMini
       ? ({ "--mini-card-min-width": `${minColumnWidth}px` } as MiniGridStyle)
-      : { gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${minColumnWidth}px), 1fr))` };
+      : { gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, var(--node-grid-min, ${minColumnWidth}px)), 1fr))` };
   const gridElement = (
     <div className={gridWrapClassName} style={gridStyle}>
       {cardsReady ? cards : null}

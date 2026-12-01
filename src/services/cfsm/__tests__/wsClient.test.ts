@@ -216,6 +216,34 @@ describe("createWsConnection", () => {
 
     expect(FakeSocket.instances).toHaveLength(1);
   });
+
+  it("stays silent once closed, even if the old socket still fires (Hub leave mid-stream)", () => {
+    const { availability, batches, connection, socket } = connect(["node-a"]);
+    const old = socket();
+    old.open();
+    connection.close();
+    expect(availability).toEqual([true, false]);
+
+    // 浏览器里晚到的事件：已经不要的连接不能再送帧、改可用性或者触发重连。
+    old.emit({ type: "batchUpdate", updates: [{ serverId: "node-a", samples: [{ ts: 1, data: { cpu: 1 } }] }] });
+    old.onopen?.();
+    old.onclose?.({ code: 1006 });
+    vi.advanceTimersByTime(60_000);
+
+    expect(batches).toEqual([]);
+    expect(availability).toEqual([true, false]);
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+
+  it("can be closed while still handshaking without leaving a retry behind", () => {
+    const { availability, connection } = connect(["node-a"]);
+    connection.close();
+    vi.advanceTimersByTime(60_000);
+
+    expect(availability).toEqual([]);
+    expect(FakeSocket.instances).toHaveLength(1);
+    expect(FakeSocket.instances[0]!.readyState).toBe(3);
+  });
 });
 
 describe("buildWsUrl", () => {

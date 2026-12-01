@@ -229,21 +229,25 @@ export function createWsConnection(
    * 订阅在「全量 all」和「单台 <serverId>」之间切换时，重连一条新 socket。
    * 先摘掉旧 socket 的回调再关，避免旧连接的 onclose 触发多余的退避重连。
    */
+  /** 摘掉回调再关：已经不要的 socket 晚到的帧 / 关闭事件一律不再进来。 */
+  function detachAndClose(current: WebSocket | null) {
+    if (!current) return;
+    current.onopen = null;
+    current.onmessage = null;
+    current.onerror = null;
+    current.onclose = null;
+    try {
+      current.close();
+    } catch {
+      // 关闭失败（比如还在握手）不影响后续。
+    }
+  }
+
   function reconnectForScopeChange() {
     clearTimers();
     const current = socket;
     socket = null;
-    if (current) {
-      current.onopen = null;
-      current.onmessage = null;
-      current.onerror = null;
-      current.onclose = null;
-      try {
-        current.close();
-      } catch {
-        // 关闭旧连接失败不影响新建连接。
-      }
-    }
+    detachAndClose(current);
     reconnectAttempts = 0;
     connect();
   }
@@ -263,12 +267,13 @@ export function createWsConnection(
       sendSubscribe();
     },
     close() {
+      // Hub 快速往返时一条连接可能还在握手就被关掉：摘掉回调，晚到的帧不会在暂停后又塞进回放队列。
       closed = true;
       clearTimers();
       const current = socket;
       socket = null;
       setAvailable(false);
-      current?.close();
+      detachAndClose(current);
     },
   };
 }

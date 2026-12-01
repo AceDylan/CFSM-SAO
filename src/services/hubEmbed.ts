@@ -67,13 +67,39 @@ async function answerBeacon(id: number, wait: unknown, origin: string) {
   window.parent.postMessage({ source: "cfsm", type: "beacon", id, ...(core ?? { none: true }) }, origin);
 }
 
+// Hub 点亮本框后（enter）播一小段入场：第一次随光圈接力「点火」（cold），之后的热返回只是一下轻闪（warm）。
+// 只给 <html> 打个标记，样式在 home.css；只动透明度和星核内层，不挡点击，也不改星核外框（beacon 量的是它）。
+export const HUB_ENTRANCE_MS = { cold: 420, warm: 180 } as const;
+let entranceCount = 0;
+let entranceTimer: number | null = null;
+
+function clearHubEntrance(root: HTMLElement) {
+  if (entranceTimer != null) window.clearTimeout(entranceTimer);
+  entranceTimer = null;
+  delete root.dataset.hubEnter;
+}
+
+export function playHubEntrance(root: HTMLElement = document.documentElement) {
+  const kind = entranceCount === 0 ? "cold" : "warm";
+  entranceCount += 1;
+  clearHubEntrance(root);
+  // 连续 enter 时让动画从头播：先摘掉标记、强制一次样式计算再打回去。
+  void root.offsetWidth;
+  root.dataset.hubEnter = kind;
+  entranceTimer = window.setTimeout(() => clearHubEntrance(root), HUB_ENTRANCE_MS[kind] + 60);
+}
+
 export function handleHubMessage(event: Pick<MessageEvent, "source" | "origin" | "data">) {
   if (event.source !== window.parent || event.origin !== HUB_ORIGIN) return;
   const data = event.data as { source?: unknown; type?: unknown; theme?: unknown; id?: unknown; wait?: unknown } | null;
   if (!data || typeof data !== "object" || data.source !== "hub") return;
-  if (data.type === "leave") setRealtimeHostPaused(true);
-  else if (data.type === "enter") setRealtimeHostPaused(false);
-  else if (data.type === "theme") {
+  if (data.type === "leave") {
+    setRealtimeHostPaused(true);
+    clearHubEntrance(document.documentElement);
+  } else if (data.type === "enter") {
+    setRealtimeHostPaused(false);
+    playHubEntrance();
+  } else if (data.type === "theme") {
     const theme = asHubTheme(data.theme);
     if (theme) applyHubTheme(theme);
   } else if (data.type === "beacon" && Number.isSafeInteger(data.id)) {

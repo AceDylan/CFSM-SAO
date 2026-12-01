@@ -14,6 +14,8 @@ interface FakeConnection {
   closed: boolean;
   close(): void;
   updateIds(ids: string[]): void;
+  /** 模拟后端推来一批样本。 */
+  push(samples: Array<{ serverId: string; ts: number; data: Record<string, unknown> }>): void;
 }
 
 const mocks = vi.hoisted(() => ({
@@ -27,7 +29,10 @@ vi.mock("@/services/cfsm/wsClient", () => ({
   createWsConnection: (
     _base: string,
     ids: string[],
-    handlers: { onAvailabilityChange(available: boolean): void },
+    handlers: {
+      onAvailabilityChange(available: boolean): void;
+      onBatch(samples: Array<{ serverId: string; ts: number; data: Record<string, unknown> }>): void;
+    },
   ) => {
     const connection: FakeConnection = {
       ids: [...ids],
@@ -37,6 +42,10 @@ vi.mock("@/services/cfsm/wsClient", () => ({
       },
       updateIds(next) {
         connection.ids = [...next];
+      },
+      push(samples) {
+        // 真的 wsClient 关掉后会摘回调，这里同样不让已关的连接再往里送。
+        if (!connection.closed) handlers.onBatch(samples);
       },
     };
     mocks.connections.push(connection);
@@ -223,14 +232,23 @@ describe("页面进后台", () => {
 });
 
 describe("内嵌时 Hub 切到别的标签", () => {
-  it("disconnects at once, stays quiet, and survives a visibility change until the Hub returns", async () => {
+  const live = (store: Awaited<ReturnType<typeof loadStore>>) =>
+    mocks.connections.filter((connection) => !connection.closed).length === 1 &&
+    store.getStoreStatusSnapshot().realtimeConnected;
+  const openCount = () => mocks.connections.filter((connection) => !connection.closed).length;
+
+  it("disconnects after the short grace, stays quiet, and survives a visibility change until the Hub returns", async () => {
     const store = await loadStore();
     const release = store.retainStore();
     await vi.advanceTimersByTimeAsync(0);
     expect(mocks.connections).toHaveLength(1);
 
     store.setRealtimeHostPaused(true);
+    await vi.advanceTimersByTimeAsync(store.HOST_LEAVE_GRACE_MS - 1);
+    expect(mocks.connections[0]!.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
     expect(mocks.connections[0]!.closed).toBe(true);
+    expect(store.getStoreStatusSnapshot().realtimeConnected).toBe(false);
 
     const syncsWhilePaused = syncCount();
     await vi.advanceTimersByTimeAsync(5 * 60_000);
@@ -248,6 +266,175 @@ describe("内嵌时 Hub 切到别的标签", () => {
     expect(mocks.connections).toHaveLength(2);
     expect(mocks.connections[1]!.closed).toBe(false);
     expect(syncCount()).toBe(syncsWhilePaused + 1);
+
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("keeps one live connection through rapid round trips, with no resync and data still flowing", async () => {
+    const store = await loadStore();
+    const release = store.retainStore();
+    await vi.advanceTimersByTimeAsync(0);
+    const syncs = syncCount();
+
+    // 热切换：150~250ms 一次，来回十趟。
+    for (let i = 0; i < 10; i += 1) {
+      store.setRealtimeHostPaused(true);
+      await vi.advanceTimersByTimeAsync(200);
+      store.setRealtimeHostPaused(false);
+      await vi.advanceTimersByTimeAsync(200);
+    }
+    await vi.advanceTimersByTimeAsync(store.HOST_LEAVE_GRACE_MS * 2);
+
+    expect(mocks.connections).toHaveLength(1);
+    expect(live(store)).toBe(true);
+    expect(syncCount()).toBe(syncs);
+
+    // 回来后推送照常落到数据上。
+    mocks.connections[0]!.push([{ serverId: "node-a", ts: Date.now() + 1_000, data: { cpu: 42 } }]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(store.getNodeMetricsSnapshot("node-a")?.cpuPct).toBe(42);
+
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("ends stopped whenever the last message is leave, however the burst was ordered or duplicated", async () => {
+    const store = await loadStore();
+    const release = store.retainStore();
+    await vi.advanceTimersByTimeAsync(0);
+
+    store.setRealtimeHostPaused(false);
+    store.setRealtimeHostPaused(true);
+    store.setRealtimeHostPaused(true);
+    await vi.advanceTimersByTimeAsync(50);
+    store.setRealtimeHostPaused(false);
+    store.setRealtimeHostPaused(false);
+    store.setRealtimeHostPaused(true);
+    // 重复的 leave 不会把断开往后推。
+    await vi.advanceTimersByTimeAsync(store.HOST_LEAVE_GRACE_MS - 100);
+    store.setRealtimeHostPaused(true);
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(openCount()).toBe(0);
+    expect(store.getStoreStatusSnapshot().realtimeConnected).toBe(false);
+    const syncs = syncCount();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(openCount()).toBe(0);
+    expect(syncCount()).toBe(syncs);
+
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("ends live after a real disconnect with exactly one new connection and one resync", async () => {
+    const store = await loadStore();
+    const release = store.retainStore();
+    await vi.advanceTimersByTimeAsync(0);
+
+    store.setRealtimeHostPaused(true);
+    await vi.advanceTimersByTimeAsync(store.HOST_LEAVE_GRACE_MS);
+    expect(openCount()).toBe(0);
+    const syncs = syncCount();
+
+    // 回来后又快速切走、切回。
+    store.setRealtimeHostPaused(false);
+    store.setRealtimeHostPaused(false);
+    await vi.advanceTimersByTimeAsync(150);
+    store.setRealtimeHostPaused(true);
+    await vi.advanceTimersByTimeAsync(150);
+    store.setRealtimeHostPaused(false);
+    await vi.advanceTimersByTimeAsync(store.HOST_LEAVE_GRACE_MS * 2);
+
+    expect(mocks.connections).toHaveLength(2);
+    expect(live(store)).toBe(true);
+    expect(syncCount()).toBe(syncs + 1);
+    mocks.connections[1]!.push([{ serverId: "node-a", ts: Date.now() + 1_000, data: { cpu: 7 } }]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(store.getNodeMetricsSnapshot("node-a")?.cpuPct).toBe(7);
+
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("drops frames queued before the disconnect instead of replaying them later", async () => {
+    const store = await loadStore();
+    const release = store.retainStore();
+    await vi.advanceTimersByTimeAsync(0);
+
+    store.setRealtimeHostPaused(true);
+    await vi.advanceTimersByTimeAsync(store.HOST_LEAVE_GRACE_MS - 10);
+    mocks.connections[0]!.push([{ serverId: "node-a", ts: Date.now() + 5_000, data: { cpu: 99 } }]);
+    await vi.advanceTimersByTimeAsync(10);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(store.getNodeMetricsSnapshot("node-a")?.cpuPct).not.toBe(99);
+
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("does not flag nodes offline while away, then trusts the resync on return", async () => {
+    const store = await loadStore();
+    const release = store.retainStore();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getNodeMetricsSnapshot("node-a")?.online).toBe(true);
+
+    store.setRealtimeHostPaused(true);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    // 没有推送，最后上报时间早就过了 5 分钟：但这是没人在看，不是节点掉了。
+    expect(store.getNodeMetricsSnapshot("node-a")?.online).toBe(true);
+
+    // 回来：补同步还没回来时也不报离线。
+    let resolveSnapshot!: (value: ReturnType<typeof snapshot>) => void;
+    mocks.getServersSnapshot.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSnapshot = resolve;
+        }),
+    );
+    store.setRealtimeHostPaused(false);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(store.getNodeMetricsSnapshot("node-a")?.online).toBe(true);
+
+    // 补同步说它真的停了：以快照为准。
+    const stale = snapshot();
+    stale.servers = [CfsmServerSchema.parse({ id: "node-a", name: "node-a", last_updated: Date.now() - 9 * 60_000 })];
+    resolveSnapshot(stale);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getNodeMetricsSnapshot("node-a")?.online).toBe(false);
+
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("goes back to normal offline detection if the resync never lands", async () => {
+    const store = await loadStore();
+    const release = store.retainStore();
+    await vi.advanceTimersByTimeAsync(0);
+
+    store.setRealtimeHostPaused(true);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    mocks.getServersSnapshot.mockImplementation(() => Promise.reject(new Error("offline")));
+    store.setRealtimeHostPaused(false);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(store.getNodeMetricsSnapshot("node-a")?.online).toBe(false);
+
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("opens no connection when the Hub leaves before the store starts, until it enters", async () => {
+    const store = await loadStore();
+    store.setRealtimeHostPaused(true);
+    const release = store.retainStore();
+    await vi.advanceTimersByTimeAsync(0);
+    // 首屏快照照取（页面要有东西可画），但不建连接。
+    expect(syncCount()).toBe(1);
+    expect(mocks.connections).toHaveLength(0);
+
+    store.setRealtimeHostPaused(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(live(store)).toBe(true);
 
     release();
     await vi.advanceTimersByTimeAsync(0);
@@ -320,6 +507,29 @@ describe("详情页只订阅正在看的这一台", () => {
     expect(mocks.connections[0]!.ids).toEqual(["node-a", "node-b"]);
     // 全程同一条连接：没有重连，连接时限的计时也不会被进出详情页重置。
     expect(mocks.connections).toHaveLength(1);
+
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("refreshes the whole site on the way back only when the snapshot has gone stale", async () => {
+    mocks.getServersSnapshot.mockImplementation(async () => snapshot(["node-a", "node-b"]));
+    const store = await loadStore();
+    const release = store.retainStore();
+    await vi.advanceTimersByTimeAsync(0);
+    const syncs = syncCount();
+
+    // 看一眼就回来：不补。
+    store.focusRealtimeNode("node-b")();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(syncCount()).toBe(syncs);
+
+    // 在详情页待了几分钟：别的节点这期间没有推送，回首页补一次全站快照。
+    const leave = store.focusRealtimeNode("node-b");
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    leave();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(syncCount()).toBe(syncs + 1);
 
     release();
     await vi.advanceTimersByTimeAsync(0);

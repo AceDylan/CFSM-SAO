@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const setRealtimeHostPaused = vi.fn();
 const applyEmbeddedAppearance = vi.fn();
 vi.mock("@/services/wsStore", () => ({ setRealtimeHostPaused }));
 vi.mock("@/hooks/usePreferences", () => ({ applyEmbeddedAppearance }));
 
-const { HUB_ORIGIN, findHubCore, handleHubMessage, isHubEmbed } = await import("@/services/hubEmbed");
+const { HUB_ENTRANCE_MS, HUB_ORIGIN, findHubCore, handleHubMessage, isHubEmbed } = await import("@/services/hubEmbed");
 
 const message = (data: unknown, overrides: Partial<MessageEvent> = {}) =>
   handleHubMessage({ source: window.parent, origin: HUB_ORIGIN, data, ...overrides } as MessageEvent);
@@ -19,6 +19,56 @@ describe("hub embed messages", () => {
     expect(setRealtimeHostPaused).toHaveBeenLastCalledWith(true);
     message({ source: "hub", type: "enter" });
     expect(setRealtimeHostPaused).toHaveBeenLastCalledWith(false);
+  });
+
+  it("passes every enter / leave through in order, so the last one decides", () => {
+    const burst = ["enter", "leave", "leave", "enter", "enter", "leave", "enter"];
+    for (const type of burst) message({ source: "hub", type });
+    expect(setRealtimeHostPaused.mock.calls.map(([paused]) => paused)).toEqual(burst.map((type) => type === "leave"));
+  });
+
+  describe("entrance", () => {
+    const root = document.documentElement;
+    // 「第一次进来」是模块级状态：每条用例换一份新的模块。
+    let send: (data: unknown) => void;
+    beforeEach(async () => {
+      vi.resetModules();
+      const fresh = await import("@/services/hubEmbed");
+      send = (data) => fresh.handleHubMessage({ source: window.parent, origin: HUB_ORIGIN, data } as MessageEvent);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      delete root.dataset.hubEnter;
+    });
+    const message = (data: unknown) => send(data);
+
+    it("ignites once on the first enter, then only flashes briefly on warm returns", () => {
+      vi.useFakeTimers();
+      message({ source: "hub", type: "enter" });
+      expect(root.dataset.hubEnter).toBe("cold");
+      vi.advanceTimersByTime(HUB_ENTRANCE_MS.cold + 60);
+      expect(root.dataset.hubEnter).toBeUndefined();
+
+      message({ source: "hub", type: "leave" });
+      message({ source: "hub", type: "enter" });
+      expect(root.dataset.hubEnter).toBe("warm");
+      expect(HUB_ENTRANCE_MS.warm).toBeLessThanOrEqual(200);
+      vi.advanceTimersByTime(HUB_ENTRANCE_MS.warm + 60);
+      expect(root.dataset.hubEnter).toBeUndefined();
+    });
+
+    it("restarts on rapid enters and is cleared at once by leave", () => {
+      vi.useFakeTimers();
+      message({ source: "hub", type: "enter" });
+      vi.advanceTimersByTime(100);
+      message({ source: "hub", type: "enter" });
+      expect(root.dataset.hubEnter).toBe("warm");
+      // 前一次的收尾定时器不会把新的一次提前摘掉。
+      vi.advanceTimersByTime(HUB_ENTRANCE_MS.warm);
+      expect(root.dataset.hubEnter).toBe("warm");
+      message({ source: "hub", type: "leave" });
+      expect(root.dataset.hubEnter).toBeUndefined();
+    });
   });
 
   it("follows the Hub theme and ignores unknown values", () => {

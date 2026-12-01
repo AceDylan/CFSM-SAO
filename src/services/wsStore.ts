@@ -102,6 +102,19 @@ const ONLINE_RECHECK_INTERVAL_MS = 15_000;
  * 隐藏 30 秒后断开 WS 止损，避免全站探针长期高频上报；保留 30 秒缓冲以防短暂切屏重复断连。
  */
 export const HIDDEN_REALTIME_PAUSE_DELAY_MS = 30_000;
+/**
+ * Hub 切走（leave）后多久才真正断开。Hub 两个框都就绪时互切只要 150~250ms，用户常常连续往返：
+ * 这段时间内回来（enter）就沿用原连接，不重连、不补快照，数据一直是活的；真走了 1.5 秒后断开，
+ * 探针照样很快降回低频。
+ */
+export const HOST_LEAVE_GRACE_MS = 1_500;
+/**
+ * 恢复实时后最多等多久的补同步，期间不按「最后上报时间」重算在线（见 {@link refreshOnlineFlags}）。
+ * 取快照超时再留 2 秒余量；补同步失败也不至于一直冻着。
+ */
+const ONLINE_HOLD_AFTER_RESUME_MS = 10_000;
+/** 从详情页回首页时，全站快照比这更旧就补一次（详情页只订阅一台，别的节点这期间没有推送）。 */
+const UNFOCUS_RESYNC_AFTER_MS = 60_000;
 /** 后台「前端实时连接超时」的上限（分钟），与后端 normalizeFrontendWsTimeoutMinutes 同口径。 */
 const MAX_REALTIME_SESSION_MINUTES = 1440;
 
@@ -623,6 +636,14 @@ let realtimeConnected = false;
 let partialSites = false;
 let syncPromise: Promise<void> | null = null;
 let syncController: AbortController | null = null;
+/** 最近一次全量快照成功合并的时刻。 */
+let lastFullSyncAt = 0;
+/**
+ * 实时暂停期间（以及恢复后、补同步回来之前）冻结在线判定：没有推送时「最后上报时间」只会越来越旧，
+ * 照常重算的话停 5 分钟后整站都会被判离线，切回来那一下星核报一屏洋红的假告警。
+ */
+let onlineHold = false;
+let onlineHoldTimer: number | null = null;
 
 function sortServers(servers: CfsmServer[]) {
   return [...servers].sort((left, right) => left.sort_order - right.sort_order);
@@ -818,6 +839,9 @@ async function performServersSync() {
     hydrated = true;
     nodeInfoError = false;
     partialSites = snapshot.partial;
+    lastFullSyncAt = now;
+    // 快照里的在线状态是新算的；还在暂停就继续冻着（暂停期间的同步只是首屏或在途请求）。
+    if (!realtimePaused()) releaseOnlineHold();
     updateWsSubscriptions(baseByServerId);
 
     if (
@@ -1078,7 +1102,7 @@ function applyWsSamples(samples: WsSample[]) {
  * 掉线是"超过 5 分钟没有上报"，没有对应事件，只能定时重算在线标记。
  */
 function refreshOnlineFlags() {
-  if (state.order.length === 0) return;
+  if (state.order.length === 0 || onlineHold) return;
   const now = Date.now();
   const touched: string[] = [];
   let nextMetricsByUuid = state.metricsByUuid;
@@ -1142,6 +1166,14 @@ let sessionExpired = false;
 
 /** 内嵌在 Hub 里且用户切到了别的标签：框还在，但没有人在看。 */
 let hostPaused = false;
+/** 收到 leave、还在 {@link HOST_LEAVE_GRACE_MS} 缓冲期里：连接没断，期间 enter 直接取消。 */
+let hostLeaveTimer: number | null = null;
+
+function releaseOnlineHold() {
+  if (onlineHoldTimer != null) window.clearTimeout(onlineHoldTimer);
+  onlineHoldTimer = null;
+  onlineHold = false;
+}
 
 function realtimePaused(): boolean {
   return hiddenPaused || sessionExpired || hostPaused;
@@ -1239,6 +1271,8 @@ function clearRealtimeSessionClock() {
 function suspendRealtime() {
   closeAllConnections();
   resetWsCoalesceState();
+  releaseOnlineHold();
+  onlineHold = true;
   commit(state, { storeStatus: true });
 }
 
@@ -1270,6 +1304,10 @@ async function syncSingleServer(uuid: string): Promise<void> {
 function resumeRealtime() {
   if (!started || realtimePaused()) return;
   if (latestBaseByServerId.size > 0) updateWsSubscriptions(latestBaseByServerId);
+  // 在线判定继续冻到补同步回来（全量快照到了就提前解冻），最多冻 ONLINE_HOLD_AFTER_RESUME_MS。
+  if (onlineHold && onlineHoldTimer == null) {
+    onlineHoldTimer = window.setTimeout(releaseOnlineHold, ONLINE_HOLD_AFTER_RESUME_MS);
+  }
   if (realtimeFocusUuid) {
     void syncSingleServer(realtimeFocusUuid);
   } else {
@@ -1301,16 +1339,42 @@ function handleVisibilityChange() {
   resumeRealtime();
 }
 
+function clearHostLeaveTimer(): boolean {
+  if (hostLeaveTimer == null) return false;
+  window.clearTimeout(hostLeaveTimer);
+  hostLeaveTimer = null;
+  return true;
+}
+
+function applyHostLeave() {
+  hostLeaveTimer = null;
+  if (hostPaused) return;
+  hostPaused = true;
+  if (started) suspendRealtime();
+}
+
 /**
- * Hub 切走 / 切回本标签时调用。框被隐藏时 document.hidden 不会变，
+ * Hub 切走（leave）/ 切回（enter）本标签时调用。框被隐藏时 document.hidden 不会变，
  * 不暂停的话探针会一直保持高频上报。
+ *
+ * 幂等，重复、乱序、间隔极短都安全，结果只看最后一条：
+ * - leave：缓冲 {@link HOST_LEAVE_GRACE_MS} 后断开；重复的 leave 不重新计时。
+ * - enter：缓冲期内到达就取消断开、什么都不用做（连接一直开着）；已经断开的立刻重连并补一次同步。
  */
 export function setRealtimeHostPaused(paused: boolean) {
-  if (hostPaused === paused) return;
-  hostPaused = paused;
-  if (!started) return;
-  if (paused) suspendRealtime();
-  else resumeRealtime();
+  if (paused) {
+    if (hostPaused || hostLeaveTimer != null) return;
+    if (!started) {
+      hostPaused = true;
+      return;
+    }
+    hostLeaveTimer = window.setTimeout(applyHostLeave, HOST_LEAVE_GRACE_MS);
+    return;
+  }
+  clearHostLeaveTimer();
+  if (!hostPaused) return;
+  hostPaused = false;
+  if (started) resumeRealtime();
 }
 
 function expireRealtimeSession() {
@@ -1351,7 +1415,12 @@ export function focusRealtimeNode(uuid: string): () => void {
   return () => {
     if (realtimeFocusUuid !== uuid) return;
     realtimeFocusUuid = null;
-    if (started) updateWsSubscriptions(latestBaseByServerId);
+    if (!started) return;
+    updateWsSubscriptions(latestBaseByServerId);
+    // 详情页期间别的节点没有推送：回首页时快照已经旧了就补一次，免得它们先被判离线、再等探针提速。
+    if (!realtimePaused() && hydrated && Date.now() - lastFullSyncAt > UNFOCUS_RESYNC_AFTER_MS) {
+      void syncServers().catch(() => {});
+    }
   };
 }
 
@@ -1403,6 +1472,8 @@ function ensureStarted() {
   started = true;
 
   ensureScrollTrackingStarted();
+  // Hub 在 store 起来之前就说了 leave：首屏照常取一次快照，但不建连接、不重算在线，等 enter。
+  if (hostPaused) onlineHold = true;
   document.addEventListener("visibilitychange", handleVisibilityChange);
   // 在后台标签页里打开（比如中键新开）时不会触发 visibilitychange，照样开始计缓冲期。
   if (document.hidden) handleVisibilityChange();
@@ -1452,6 +1523,10 @@ function stopStore() {
   hiddenPauseTimer = null;
   hiddenPaused = false;
   sessionExpired = false;
+  // Hub 的离开状态属于宿主、不随 store 重启清掉；缓冲期内停掉的就当已经离开。
+  if (clearHostLeaveTimer()) hostPaused = true;
+  releaseOnlineHold();
+  lastFullSyncAt = 0;
   latestBaseByServerId = new Map();
   if (onlineTimer != null) {
     window.clearInterval(onlineTimer);

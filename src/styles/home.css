@@ -3980,6 +3980,48 @@
   }
 }
 
+/* Hub 点亮本框（enter）后的入场，标记由 hubEmbed 打在 <html> 上：第一次随光圈接力点火（cold），
+   之后热返回只轻闪一下（warm）。只播一次、只动透明度与内层，不挡点击；星核外框不做变换（beacon 量它）。 */
+:root[data-hub-enter="cold"] {
+  --hub-enter-ms: 420ms;
+}
+
+:root[data-hub-enter="warm"] {
+  --hub-enter-ms: 180ms;
+}
+
+:root[data-hub-enter] .hub-core__svg,
+:root[data-hub-enter] .hub-core__body {
+  animation: hub-core-ignite var(--hub-enter-ms) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+:root[data-hub-enter] .hub-core__read {
+  animation: hub-enter-fade var(--hub-enter-ms) ease-out both;
+}
+
+:root[data-hub-enter] .mao-dashboard-hero.is-deck > :not(.hub-core) {
+  animation: hub-enter-fade var(--hub-enter-ms) ease-out both;
+}
+
+@keyframes hub-core-ignite {
+  from {
+    opacity: 0.3;
+    transform: scale(0.94);
+  }
+}
+
+@keyframes hub-enter-fade {
+  from {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-hub-enter] .mao-dashboard-hero.is-deck > :not(.hub-core) {
+    animation: none;
+  }
+}
+
 @media (hover: none) {
   .hub-core__arcs,
   .hub-core__orbit {

@@ -257,7 +257,11 @@ export const DomainRecordSchema = z.object({
   name: z.string(),
   note: z.string().nullish(),
   registrar: z.string().nullish(),
+  /** 注册局状态（RDAP / WHOIS 的 EPP 状态，逗号分隔），如 "client transfer prohibited"。 */
+  status: z.string().nullish(),
   expire_date: z.string().nullish(),
+  /** 最近一次查询的时刻（毫秒），0 / 缺失 = 还没查过。 */
+  last_checked: nullableNumber,
   last_error: z.string().nullish(),
 });
 export type DomainRecord = z.output<typeof DomainRecordSchema>;

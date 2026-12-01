@@ -4168,8 +4168,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 3px;
-  padding: 8px 11px;
+  min-width: 0;
   border-radius: 10px;
   border: 1px solid rgba(0, 0, 0, 0.05);
   background: #f9fafb;
@@ -4180,15 +4179,58 @@
   border-color: rgba(255, 255, 255, 0.06);
 }
 
-.domain-watch-row[data-level="warning"] {
+/* 整行是按钮：点开看原因（触屏没有 hover）。 */
+.domain-watch-row-button {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 11px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.domain-watch-row-button:focus-visible {
+  outline: 2px solid var(--accent-500);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .domain-watch-row-button:hover .domain-watch-name {
+    color: var(--accent-500);
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .domain-watch-row-button {
+    min-height: 44px;
+  }
+}
+
+.domain-watch-row[data-level="warning"],
+.domain-watch-row[data-issue="lookup"],
+.domain-watch-row[data-issue="unknown"] {
   border-color: color-mix(in srgb, var(--status-warning) 45%, transparent);
+}
+
+.domain-watch-row[data-issue="unknown"] {
+  border-style: dashed;
 }
 
 .domain-watch-row[data-level="warning"] .domain-watch-date {
   color: var(--status-warning);
 }
 
-.domain-watch-row[data-level="expired"] {
+.domain-watch-row[data-level="expired"],
+.domain-watch-row[data-issue="status"] {
   border-color: color-mix(in srgb, var(--status-error) 55%, transparent);
 }
 
@@ -4213,6 +4255,13 @@
   font-size: 13px;
   font-weight: 650;
   color: var(--text-primary);
+  transition: color 140ms ease;
+}
+
+/* 展开时域名完整显示，窄屏也看得到被省略的部分。 */
+.domain-watch-row[data-open] .domain-watch-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .domain-watch-note {
@@ -4225,7 +4274,27 @@
   color: var(--text-tertiary);
 }
 
+/* 行内的原因短标签：等宽小标，颜色跟着原因走。 */
+.domain-watch-flag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  color: var(--status-warning);
+  background: color-mix(in srgb, var(--status-warning) 14%, transparent);
+}
+
+.domain-watch-row[data-issue="expired"] .domain-watch-flag,
+.domain-watch-row[data-issue="status"] .domain-watch-flag {
+  color: var(--status-error);
+  background: color-mix(in srgb, var(--status-error) 14%, transparent);
+}
+
 .domain-watch-meta {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4241,10 +4310,135 @@
   color: var(--text-secondary, var(--text-tertiary));
 }
 
+.domain-watch-chevron {
+  flex-shrink: 0;
+  align-self: center;
+  color: var(--text-tertiary);
+  transition: transform 160ms ease;
+}
+
+.domain-watch-row[data-open] .domain-watch-chevron {
+  transform: rotate(180deg);
+}
+
+.domain-watch-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 11px 9px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-secondary, var(--text-tertiary));
+  overflow-wrap: anywhere;
+}
+
+.domain-watch-reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.domain-watch-reasons > li {
+  position: relative;
+  padding-left: 10px;
+}
+
+.domain-watch-reasons > li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.6em;
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--status-warning);
+}
+
+.domain-watch-reasons > li[data-kind="expired"]::before,
+.domain-watch-reasons > li[data-kind="status"]::before {
+  background: var(--status-error);
+}
+
+.domain-watch-reasons.is-ok {
+  margin: 0;
+  color: var(--status-success);
+}
+
+.domain-watch-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  margin: 0;
+  padding-top: 6px;
+  border-top: 1px dashed color-mix(in srgb, var(--text-tertiary) 30%, transparent);
+}
+
+.domain-watch-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.domain-watch-facts dt {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+.domain-watch-facts dd {
+  min-width: 0;
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.domain-watch-more-item {
+  display: flex;
+}
+
 .domain-watch-more {
+  flex: 1;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
   font-size: 11px;
   text-align: center;
   color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.domain-watch-more[data-attention] {
+  color: var(--status-warning);
+}
+
+.domain-watch-more:focus-visible {
+  outline: 2px solid var(--accent-500);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .domain-watch-more:hover {
+    background: color-mix(in srgb, var(--text-tertiary) 10%, transparent);
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .domain-watch-more {
+    min-height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .domain-watch-chevron,
+  .domain-watch-name {
+    transition: none;
+  }
 }
 
 /* 资源水位：CPU / 内存 / 硬盘各自最高的一台 */

@@ -11,6 +11,7 @@ function createMockNode(overrides: Partial<HomeNodeSummary> = {}): HomeNodeSumma
     hidden: false,
     weight: 0,
     online: true,
+    standby: false,
     trafficUp: 100,
     trafficDown: 200,
     netUp: 1024,
@@ -64,6 +65,29 @@ describe("ClusterHeatmap Component", () => {
     expect(html).toContain("is-offline");
     expect(html).toContain("is-empty-slot");
     expect(html).toContain("机架 100 槽");
+  });
+
+  it("shows a powered-off standby node as a neutral standby cell, not an outage", () => {
+    const nodes: HomeNodeSummary[] = [
+      createMockNode({ uuid: "node-1", online: true }),
+      createMockNode({ uuid: "laptop", online: false, standby: true }),
+    ];
+    const html = renderToStaticMarkup(
+      <ClusterHeatmap
+        nodes={nodes}
+        nameByUuid={new Map([["laptop", "Spare Laptop"]])}
+        onlinePct={100}
+        onlineNodes={1}
+        offlineNodes={0}
+        standbyNodes={1}
+        totalNodes={2}
+      />,
+    );
+
+    expect(html).toContain("is-standby");
+    expect(html).toContain("Spare Laptop: 待机");
+    expect(html).not.toContain("mao-heatmap-cell is-offline");
+    expect(html).toMatch(/待机<\/span><span class="mao-progress-tag-val">1 台/);
   });
 
   it("renders with EVA Unit-01 palette when colorTheme is eva", () => {

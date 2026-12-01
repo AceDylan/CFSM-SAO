@@ -1,6 +1,7 @@
 import type { HomeNodeSummary } from "@/services/wsStore";
+import { nodeStatusOf, nodeStatusSinkRank } from "@/utils/nodeStatus";
 
-// 首页临时排序；默认使用后端 weight，离线节点始终沉底。
+// 首页临时排序；默认使用后端 weight，离线节点始终沉底（故障离线在前、待机最后，口径见 nodeStatus）。
 
 export type HomeSortField = "default" | "name" | "speed" | "traffic" | "price";
 export type HomeSortDirection = "asc" | "desc";
@@ -55,9 +56,10 @@ export interface HomeSortContext {
   speedActive: Set<string>;
 }
 
-// 0=参与排序，1=无有效排序值，2=离线；后两段按 weight 排列。
-function segmentOf(node: HomeNodeSummary, field: HomeSortField, ctx: HomeSortContext): 0 | 1 | 2 {
-  if (node.online === false) return 2;
+// 0=参与排序，1=无有效排序值，2=故障离线，3=待机；后三段按 weight 排列。
+function segmentOf(node: HomeNodeSummary, field: HomeSortField, ctx: HomeSortContext): 0 | 1 | 2 | 3 {
+  const sink = nodeStatusSinkRank(nodeStatusOf(node));
+  if (sink > 0) return (sink + 1) as 2 | 3;
   if (field === "speed") {
     // When no node has crossed the hysteresis threshold (e.g. on first load or
     // low-traffic environments) treat all online nodes as segment 0 so they
@@ -123,17 +125,16 @@ export function sortHomeNodes(
     .map((entry) => entry.node);
 }
 
-/** 恢复冻结顺序，同时让新离线节点立即沉底。 */
+/** 恢复冻结顺序，同时让新离线节点立即沉底（故障离线在前、待机最后）。 */
 export function reconcileSpeedOrder(
   nodes: HomeNodeSummary[],
   frozenUuids: string[],
 ): HomeNodeSummary[] {
   const byUuid = new Map(nodes.map((node) => [node.uuid, node] as const));
-  const online: HomeNodeSummary[] = [];
-  const offline: HomeNodeSummary[] = [];
+  const buckets: [HomeNodeSummary[], HomeNodeSummary[], HomeNodeSummary[]] = [[], [], []];
   const used = new Set<string>();
   const place = (node: HomeNodeSummary) => {
-    (node.online === false ? offline : online).push(node);
+    buckets[nodeStatusSinkRank(nodeStatusOf(node))].push(node);
     used.add(node.uuid);
   };
   for (const uuid of frozenUuids) {
@@ -143,5 +144,5 @@ export function reconcileSpeedOrder(
   for (const node of nodes) {
     if (!used.has(node.uuid)) place(node);
   }
-  return [...online, ...offline];
+  return buckets.flat();
 }

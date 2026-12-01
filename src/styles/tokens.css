@@ -76,6 +76,8 @@
   --traffic-down: #2f9e65;
   --status-online: #2f9e65;
   --status-offline: #71717a;
+  /* 待机：允许关机的节点关着。中性灰蓝，比离线灰浅一档，只表示「关着」，不是告警。 */
+  --status-standby: #94a3b8;
 
   /* Radix UI Color Tokens - Light Mode */
   --tag-tomato-bg: rgba(234, 88, 12, 0.12);
@@ -198,6 +200,7 @@
   --traffic-down: #10b981;
   --status-online: #10b981;
   --status-offline: #6b7280;
+  --status-standby: #7c8799;
 
   /* Radix UI Color Tokens - Dark Mode */
   --tag-tomato-bg: rgba(249, 115, 22, 0.18);

@@ -449,11 +449,12 @@ export const MiniNodeCard = memo(function MiniNodeCard({
     pingLoading,
     pingError,
     isOffline,
+    isStandby,
     osName,
   } = model;
 
   return (
-    <article className={clsx("mini-node-card", isOffline && "is-offline")}>
+    <article className={clsx("mini-node-card", isOffline && "is-offline", isStandby && "is-standby")}>
       <MiniHeader
         node={node}
         osName={osName}

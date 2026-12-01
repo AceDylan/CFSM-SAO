@@ -9,6 +9,7 @@ import { usePreferences } from "@/hooks/usePreferences";
 import { useMetricColorsVersion } from "@/hooks/useMetricColors";
 import { formatBytes } from "@/utils/format";
 import { speedRateColor } from "@/utils/metricTone";
+import { NODE_STATUS_LABELS } from "@/utils/nodeStatus";
 import { CanvasStrip, fillRoundedRect, safeCanvasColor } from "./CanvasStrip";
 import { LatencyBars } from "./LatencyBars";
 import { HealthBucketTooltip } from "./HealthBucketTooltip";
@@ -253,6 +254,8 @@ const NodeRow = memo(function NodeRow({ uuid }: { uuid: string }) {
     upRate,
     downRate,
     isOffline,
+    isStandby,
+    status,
     osName,
   } = model;
   const listPingState = resolveListPingState(
@@ -274,7 +277,7 @@ const NodeRow = memo(function NodeRow({ uuid }: { uuid: string }) {
     `下行 ${downRate.value}${downRate.unit}`,
     `流量使用 ${usedPct}`,
     `网络延迟 ${listPingStatus.ariaText}`,
-    node.online === true ? "在线" : node.online === false ? "离线" : "状态未知",
+    NODE_STATUS_LABELS[status],
     `运行 ${uptime.value}${uptime.unit}`,
     `到期 ${expire.value}${expire.unit}`,
     "查看详情",
@@ -284,7 +287,7 @@ const NodeRow = memo(function NodeRow({ uuid }: { uuid: string }) {
     <Link
       id={`node-card-${uuid}`}
       to={`/server/${encodeURIComponent(uuid)}`}
-      className={clsx("node-list-row", isOffline && "is-offline")}
+      className={clsx("node-list-row", isOffline && "is-offline", isStandby && "is-standby")}
       title={detailLabels.title}
       aria-label={rowLabel}
     >

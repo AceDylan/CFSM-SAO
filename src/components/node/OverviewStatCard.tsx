@@ -22,7 +22,10 @@ import { getRenewalReminders } from "@/utils/renewalReminder";
 export interface OverviewData {
   totalNodes?: number;
   onlineNodes?: number;
+  /** 故障离线（不含待机），口径见 utils/nodeStatus。 */
   offlineNodes?: number;
+  /** 待机：允许关机的节点关着，不算离线、不拉低在线率。 */
+  standbyNodes?: number;
   trafficUp?: number;
   trafficDown?: number;
   netUp?: number;
@@ -144,8 +147,10 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
   const avgCpu = overview?.avgCpu ?? 66.6;
   const onlineNodes = overview?.onlineNodes ?? 5;
   const offlineNodes = overview?.offlineNodes ?? 1;
+  const standbyNodes = overview?.standbyNodes ?? 0;
   const totalNodes = overview?.totalNodes ?? 6;
-  const onlinePct = totalNodes > 0 ? (onlineNodes / totalNodes) * 100 : 83.3;
+  const expectedOnline = totalNodes - standbyNodes;
+  const onlinePct = expectedOnline > 0 ? (onlineNodes / expectedOnline) * 100 : totalNodes > 0 ? 0 : 83.3;
 
   const totalRamUsed = overview?.totalRamUsed ?? 54653452288;
   const totalRamTotal = overview?.totalRamTotal ?? 92340551680;
@@ -379,9 +384,9 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
           <div className="mao-stat-footer">
             <span
               className="mao-stat-caption"
-              title={`在线: ${onlineNodes} · 离线: ${offlineNodes} · 总计: ${totalNodes}`}
+              title={`在线: ${onlineNodes} · 离线: ${offlineNodes}${standbyNodes > 0 ? ` · 待机: ${standbyNodes}（不计入在线率）` : ""} · 总计: ${totalNodes}`}
             >
-              {onlineNodes} 在线 · {offlineNodes} 离线 (共 {totalNodes} 台)
+              {onlineNodes} 在线 · {offlineNodes} 离线{standbyNodes > 0 ? ` · ${standbyNodes} 待机` : ""} (共 {totalNodes} 台)
             </span>
           </div>
         </div>

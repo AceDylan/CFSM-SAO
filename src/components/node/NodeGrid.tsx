@@ -65,6 +65,7 @@ import {
 import type { OverviewCardId } from "@/types/cfsm";
 import { getRenewalReminders, type RenewalReminderSource } from "@/utils/renewalReminder";
 import { DiaTextReveal } from "@/components/ui/DiaTextReveal";
+import { NODE_STATUS_LABELS, nodeStatusOf } from "@/utils/nodeStatus";
 
 // 卡片视图网格密度；列表档由独立组件布局。
 const GRID_LAYOUT: Record<NodeViewMode, { className: string; minColumnWidth: number }> = {
@@ -88,7 +89,10 @@ type IdleCapableWindow = Window & {
 interface HomeOverview {
   totalNodes: number;
   onlineNodes: number;
+  /** 故障离线（不含待机）；三态口径见 utils/nodeStatus。 */
   offlineNodes: number;
+  /** 待机：允许关机的节点关着，不算故障、不拉低在线率。 */
+  standbyNodes: number;
   trafficUp: number;
   trafficDown: number;
   netUp: number;
@@ -126,6 +130,7 @@ function getTimeGreetingInfo(
   onlineNodes: number,
   offlineNodes: number,
   renewalCount: number,
+  standbyNodes = 0,
 ): { greeting: string; subtitle: string } {
   const hour = new Date().getHours();
   let greeting = "早上好";
@@ -157,11 +162,21 @@ function getTimeGreetingInfo(
     };
   }
 
+  // 待机节点是有意关着的：照常报健康，顺带说一句，免得被当成漏报。
+  const standbyNote = standbyNodes > 0 ? `另有 ${standbyNodes} 台可关机节点处于待机。` : "";
+
   // 3. 临期提醒（无离线节点但有临近到期节点）
   if (renewalCount > 0) {
     return {
       greeting,
       subtitle: `当前有 ${renewalCount} 台服务器临近到期，请留意续费维护。`,
+    };
+  }
+
+  if (standbyNote) {
+    return {
+      greeting,
+      subtitle: onlineNodes > 0 ? `在线服务器运行平稳，${standbyNote}` : `可关机节点均已关机待机，没有需要处理的故障。`,
     };
   }
 
@@ -265,8 +280,9 @@ function HomeOverviewCards({
     setIsEditingName(false);
   };
 
-  const onlinePct =
-    overview.totalNodes > 0 ? (overview.onlineNodes / overview.totalNodes) * 100 : 0;
+  // 在线率只看「该在线」的节点：待机节点有意关着，不拉低在线率。
+  const expectedOnline = overview.totalNodes - overview.standbyNodes;
+  const onlinePct = expectedOnline > 0 ? (overview.onlineNodes / expectedOnline) * 100 : 0;
   const { isPriceVisible } = usePriceVisibility();
 
   const bandwidthRating =
@@ -288,6 +304,7 @@ function HomeOverviewCards({
     overview.onlineNodes,
     overview.offlineNodes,
     renewalCount,
+    overview.standbyNodes,
   );
 
   const activeCardIds = useMemo(() => {
@@ -415,7 +432,9 @@ function HomeOverviewCards({
 
               <span className={`mao-status-pill ${isAllHealthy ? "is-healthy" : "is-warning"}`}>
                 <span className="mao-status-dot" />
-                {isAllHealthy ? "状态健康" : overview.totalNodes === 0 ? "未连接" : `存在离线 (${overview.offlineNodes})`}
+                {isAllHealthy
+                  ? overview.standbyNodes > 0 ? `状态健康 · 待机 ${overview.standbyNodes}` : "状态健康"
+                  : overview.totalNodes === 0 ? "未连接" : `存在离线 (${overview.offlineNodes})`}
               </span>
               {bandwidthRating && (
                 <span
@@ -444,9 +463,17 @@ function HomeOverviewCards({
                       <span className="mao-progress-big-num">{onlinePct.toFixed(0)}%</span>
                       <span className="mao-progress-unit-label">在线率</span>
                     </div>
-                    <div className="mao-progress-tag-box">
-                      <span className="mao-progress-tag-label">离线服务器</span>
-                      <span className="mao-progress-tag-val">{overview.offlineNodes} 台</span>
+                    <div className="flex items-center gap-3">
+                      {overview.standbyNodes > 0 && (
+                        <div className="mao-progress-tag-box">
+                          <span className="mao-progress-tag-label">待机</span>
+                          <span className="mao-progress-tag-val">{overview.standbyNodes} 台</span>
+                        </div>
+                      )}
+                      <div className="mao-progress-tag-box">
+                        <span className="mao-progress-tag-label">离线服务器</span>
+                        <span className="mao-progress-tag-val">{overview.offlineNodes} 台</span>
+                      </div>
                     </div>
                   </div>
                   {/* 节点展示：达到 51 台时切换为纯无缝一体化进度条，少于 51 台时呈现经典胶囊块 */}
@@ -457,12 +484,18 @@ function HomeOverviewCards({
                       aria-valuenow={Math.round(onlinePct)}
                       aria-valuemin={0}
                       aria-valuemax={100}
-                      title={`在线: ${overview.onlineNodes} 台 (${onlinePct.toFixed(1)}%) · 离线: ${overview.offlineNodes} 台`}
+                      title={`在线: ${overview.onlineNodes} 台 (${onlinePct.toFixed(1)}%) · 离线: ${overview.offlineNodes} 台${overview.standbyNodes > 0 ? ` · 待机: ${overview.standbyNodes} 台` : ""}`}
                     >
                       <div
                         className="mao-seamless-segment is-online"
-                        style={{ width: `${onlinePct}%` }}
+                        style={{ width: `${(overview.onlineNodes / overview.totalNodes) * 100}%` }}
                       />
+                      {overview.standbyNodes > 0 && (
+                        <div
+                          className="mao-seamless-segment is-standby"
+                          style={{ width: `${(overview.standbyNodes / overview.totalNodes) * 100}%` }}
+                        />
+                      )}
                       {overview.offlineNodes > 0 && (
                         <div
                           className="mao-seamless-segment is-offline"
@@ -476,18 +509,20 @@ function HomeOverviewCards({
                     <div className="mao-node-blocks" role="presentation">
                       {overview.totalNodes > 0 ? (
                         Array.from({ length: overview.totalNodes }, (_, i) => {
-                          const isOnline = i < overview.onlineNodes;
-                          const isOffline = i >= overview.totalNodes - overview.offlineNodes;
-                          const statusClass = isOnline
-                            ? "is-online"
-                            : isOffline
-                              ? "is-offline"
-                              : "is-unknown";
+                          // 在线 → 待机 → 未知 → 故障离线，同 nodeStatus 的三态。
+                          const status =
+                            i < overview.onlineNodes
+                              ? "online"
+                              : i < overview.onlineNodes + overview.standbyNodes
+                                ? "standby"
+                                : i >= overview.totalNodes - overview.offlineNodes
+                                  ? "offline"
+                                  : "unknown";
                           return (
                             <span
                               key={i}
-                              className={`mao-node-block ${statusClass}`}
-                              title={`服务器 ${i + 1}: ${isOnline ? "在线" : isOffline ? "离线" : "未知"}`}
+                              className={`mao-node-block is-${status}`}
+                              title={`服务器 ${i + 1}: ${NODE_STATUS_LABELS[status]}`}
                             />
                           );
                         })
@@ -497,7 +532,7 @@ function HomeOverviewCards({
                     </div>
                   )}
                   <div className="mao-progress-section-footer">
-                    <span>在线 {overview.onlineNodes} 台</span>
+                    <span>在线 {overview.onlineNodes} 台{overview.standbyNodes > 0 ? ` · 待机 ${overview.standbyNodes} 台` : ""}</span>
                     <span>总计 {overview.totalNodes} 台</span>
                   </div>
                 </div>
@@ -519,6 +554,7 @@ function HomeOverviewCards({
                   onlinePct={onlinePct}
                   onlineNodes={overview.onlineNodes}
                   offlineNodes={overview.offlineNodes}
+                  standbyNodes={overview.standbyNodes}
                   totalNodes={overview.totalNodes}
                   colorTheme={matrixColorTheme}
                   mockFill={matrixMockFill}
@@ -936,6 +972,7 @@ export function NodeGrid() {
   const overview = useMemo<HomeOverview>(() => {
     let onlineNodes = 0;
     let offlineNodes = 0;
+    let standbyNodes = 0;
     let trafficUp = 0;
     let trafficDown = 0;
     let netUp = 0;
@@ -953,7 +990,8 @@ export function NodeGrid() {
 
     for (const node of visibleNodes) {
       const metrics = getNodeMetricsSnapshot(node.uuid);
-      if (node.online === true) {
+      const status = nodeStatusOf(node);
+      if (status === "online") {
         onlineNodes += 1;
         totalCpu += node.cpuPct || 0;
         totalRamUsed += node.ramUsed || 0;
@@ -964,8 +1002,10 @@ export function NodeGrid() {
           totalSwapUsed += metrics.swapUsed || 0;
           totalProcesses += metrics.process || 0;
         }
-      } else if (node.online === false) {
+      } else if (status === "offline") {
         offlineNodes += 1;
+      } else if (status === "standby") {
+        standbyNodes += 1;
       }
       totalRamTotal += node.ramTotal || 0;
       totalDiskTotal += node.diskTotal || 0;
@@ -1012,6 +1052,7 @@ export function NodeGrid() {
       totalNodes: visibleNodes.length,
       onlineNodes,
       offlineNodes,
+      standbyNodes,
       trafficUp,
       trafficDown,
       netUp,

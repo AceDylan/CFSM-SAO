@@ -11,6 +11,7 @@ import {
 } from "@/utils/matrixPatterns";
 import type { MatrixColorTheme, MatrixBootEffect } from "@/utils/themeSettings";
 import type { HomeNodeSummary } from "@/services/wsStore";
+import { nodeStatusOf } from "@/utils/nodeStatus";
 
 export const SAO_PIXEL_INDICES = DEFAULT_PATTERN_SET;
 
@@ -20,6 +21,8 @@ interface ClusterHeatmapProps {
   onlinePct: number;
   onlineNodes: number;
   offlineNodes: number;
+  /** 待机（允许关机的节点关着）：单列中性色，不算离线。 */
+  standbyNodes?: number;
   totalNodes: number;
   colorTheme?: MatrixColorTheme;
   mockFill?: boolean;
@@ -50,13 +53,13 @@ interface HoverState {
 }
 
 // 网络吞吐阶梯定义（以字节每秒 B/s 为基准）：
-// - 空闲待机 (idle): max(netUp, netDown) < 500 KB/s
+// - 空闲 (idle): max(netUp, netDown) < 500 KB/s
 // - 活跃传输 (active): 500 KB/s ~ 5 MB/s
 // - 高吞吐 (high): >= 5 MB/s
 export const THROUGHPUT_ACTIVE_BYTES = 500 * 1024; // 500 KB/s
 export const THROUGHPUT_HIGH_BYTES = 5 * 1024 * 1024; // 5 MB/s
 
-export type NodeThroughputStatus = "offline" | "unknown" | "high" | "active" | "idle";
+export type NodeThroughputStatus = "offline" | "standby" | "unknown" | "high" | "active" | "idle";
 
 export function resolveNodeThroughputStatus(node: HomeNodeSummary): {
   status: NodeThroughputStatus;
@@ -64,7 +67,8 @@ export function resolveNodeThroughputStatus(node: HomeNodeSummary): {
   badgeText: string;
   badgeClass: string;
 } {
-  if (node.online === false) {
+  const status = nodeStatusOf(node);
+  if (status === "offline") {
     return {
       status: "offline",
       statusClass: "is-offline",
@@ -72,7 +76,16 @@ export function resolveNodeThroughputStatus(node: HomeNodeSummary): {
       badgeClass: "is-offline",
     };
   }
-  if (node.online == null) {
+  // 允许关机的节点关着：中性色、不闪烁，不当故障。
+  if (status === "standby") {
+    return {
+      status: "standby",
+      statusClass: "is-standby",
+      badgeText: "待机",
+      badgeClass: "is-standby",
+    };
+  }
+  if (status === "unknown") {
     return {
       status: "unknown",
       statusClass: "is-unknown",
@@ -101,7 +114,7 @@ export function resolveNodeThroughputStatus(node: HomeNodeSummary): {
   return {
     status: "idle",
     statusClass: "is-low-load",
-    badgeText: "空闲待机",
+    badgeText: "空闲",
     badgeClass: "is-idle",
   };
 }
@@ -112,6 +125,7 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
   onlinePct,
   onlineNodes,
   offlineNodes,
+  standbyNodes = 0,
   totalNodes,
   colorTheme = "default",
   mockFill = false,
@@ -226,7 +240,7 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
   // 随机生成单个模拟机位槽位数据（支持空闲、活跃与偶发高吞吐三种真实网络负载态）
   const generateMockSlot = useCallback((slotNumber: number, forceStatus?: "idle" | "active" | "high"): MockSlot => {
     const rand = Math.random();
-    // 典型机房分布：约 65% 空闲待机，31% 活跃传输，4% 偶发高吞吐洪峰
+    // 典型机房分布：约 65% 空闲，31% 活跃传输，4% 偶发高吞吐洪峰
     const status: "idle" | "active" | "high" =
       forceStatus ?? (rand < 0.65 ? "idle" : rand < 0.96 ? "active" : "high");
 
@@ -286,7 +300,7 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
   const hoverInfoRef = useRef<HoverState | null>(null);
   hoverInfoRef.current = hoverInfo;
 
-  // 灵动呼吸时钟：在页面未刷新状态下，每隔 2.8s 随机挑选 2~4 个机位平滑变幻待机/传输状态
+  // 灵动呼吸时钟：在页面未刷新状态下，每隔 2.8s 随机挑选 2~4 个机位平滑变幻空闲/传输状态
   useEffect(() => {
     if (!mockFill || emptySlotsCount <= 0 || bootPhase !== "idle") {
       return;
@@ -630,6 +644,12 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
               <span className="mao-progress-tag-val">{highThroughputCount} 台</span>
             </div>
           )}
+          {standbyNodes > 0 && (
+            <div className="mao-progress-tag-box text-right">
+              <span className="mao-progress-tag-label">待机</span>
+              <span className="mao-progress-tag-val">{standbyNodes} 台</span>
+            </div>
+          )}
           <div className="mao-progress-tag-box text-right">
             <span className="mao-progress-tag-label">离线服务器</span>
             <span className="mao-progress-tag-val">{offlineNodes} 台</span>
@@ -685,7 +705,7 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
                     ? "高吞吐"
                     : slot.status === "active"
                       ? "活跃传输"
-                      : "空闲待机";
+                      : "空闲";
                 const bootClass = getBootAnimationClass(idx);
                 const isActive = activeKey === `mock-${slot.slotNumber}`;
 
@@ -751,7 +771,7 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
                       ? "高吞吐"
                       : hoverInfo.mockSlot.status === "active"
                         ? "活跃传输"
-                        : "空闲待机"}
+                        : "空闲"}
                   </span>
                 </div>
 
@@ -823,6 +843,10 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
                       </span>
                     </div>
                   </div>
+                ) : hoverInfo.node && nodeStatusOf(hoverInfo.node) === "standby" ? (
+                  <div className="mao-tooltip-offline-hint is-standby">
+                    可关机节点，当前已关机待机，不算故障。
+                  </div>
                 ) : (
                   <div className="mao-tooltip-offline-hint">
                     此服务器已失联，请及时排查处理。
@@ -850,7 +874,7 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
             <span className="mao-legend-text">空闲</span>
             <span
               className="mao-legend-box is-low-load"
-              title={colorTheme === "eva" ? "初号机紫 (< 500 KB/s)" : "空闲待机 (< 500 KB/s)"}
+              title={colorTheme === "eva" ? "初号机紫 (< 500 KB/s)" : "空闲 (< 500 KB/s)"}
             />
             <span
               className="mao-legend-box is-medium-load"

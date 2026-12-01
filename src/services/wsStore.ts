@@ -55,6 +55,8 @@ export interface HomeNodeSummary {
   hidden: boolean;
   weight: number;
   online: boolean | null;
+  /** 允许关机的节点（离线时算待机，见 utils/nodeStatus）；访客拿不到，恒为 false。 */
+  standby: boolean;
   trafficUp: number;
   trafficDown: number;
   netUp: number;
@@ -1696,6 +1698,7 @@ export function getHomeNodeSummariesSnapshot(): HomeNodeSummary[] {
         hidden: meta.hidden,
         weight: meta.weight,
         online,
+        standby: meta.standby === true,
         // 首页总览与排序看的是"累计流量"，用探针生命周期的总量；
         // 按周期重置的配额进度另用 trafficUpMonthly / trafficDownMonthly。
         trafficUp: metrics?.trafficUp ?? 0,
@@ -1725,6 +1728,7 @@ export function getHomeNodeSummariesSnapshot(): HomeNodeSummary[] {
         prev.hidden === item.hidden &&
         prev.weight === item.weight &&
         prev.online === item.online &&
+        prev.standby === item.standby &&
         prev.trafficUp === item.trafficUp &&
         prev.trafficDown === item.trafficDown &&
         prev.netUp === item.netUp &&

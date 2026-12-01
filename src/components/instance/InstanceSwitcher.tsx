@@ -12,6 +12,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useAllNodeMeta, useHomeNodeSummaries } from "@/hooks/useNode";
 import { useThemeSettings } from "@/hooks/useThemeSettings";
 import { collectMatchingNodeUuids } from "@/utils/nodeIdentity";
+import { NODE_STATUS_LABELS, resolveNodeStatus } from "@/utils/nodeStatus";
 
 export function InstanceSwitcher({ currentUuid }: { currentUuid: string }) {
   const allMeta = useAllNodeMeta();
@@ -44,7 +45,7 @@ export function InstanceSwitcher({ currentUuid }: { currentUuid: string }) {
         .map((node) => ({
           uuid: node.uuid,
           name: node.name?.trim() || node.uuid,
-          online: onlineByUuid.get(node.uuid) ?? null,
+          status: resolveNodeStatus(onlineByUuid.get(node.uuid), node.standby),
         })),
     [allMeta, hiddenUuids, me?.logged_in, onlineByUuid],
   );
@@ -143,10 +144,8 @@ export function InstanceSwitcher({ currentUuid }: { currentUuid: string }) {
         >
           {nodes.map((node, index) => {
             const isActive = node.uuid === currentUuid;
-            const status =
-              node.online === true ? "online" : node.online === false ? "offline" : "unknown";
-            const statusLabel =
-              node.online === true ? "在线" : node.online === false ? "离线" : "状态未知";
+            const status = node.status;
+            const statusLabel = NODE_STATUS_LABELS[status];
             return (
               <button
                 key={node.uuid}

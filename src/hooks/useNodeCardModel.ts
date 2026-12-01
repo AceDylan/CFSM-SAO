@@ -14,7 +14,7 @@ import { useThemeSettings } from "@/hooks/useThemeSettings";
 import { usePriceVisibility } from "@/hooks/usePriceVisibility";
 import { carrierTaskName } from "@/services/cfsm/mappers";
 import { useCarrierNames, useLatencyWindowMs } from "@/hooks/usePublicConfig";
-import type { HomepagePingDisplayLine, HomepagePingLine } from "@/types/cfsm";
+import type { HomepagePingDisplayLine, HomepagePingLine, PingOverviewBucket } from "@/types/cfsm";
 import { formatRenewalPrice } from "@/utils/billing";
 import { getExpireTextColor } from "@/utils/expireStatus";
 import {
@@ -36,6 +36,13 @@ import {
   hasHomepagePingTaskBinding,
   isHomepageMultiPingConfigured,
 } from "@/utils/pingTasks";
+import { resolveNodeStatus } from "@/utils/nodeStatus";
+
+/** 待机节点（允许关机）关机后的格子标上 standby，卡片画中性灰而不是故障红。 */
+export function markStandbyBuckets(buckets: PingOverviewBucket[], standby: boolean): PingOverviewBucket[] {
+  if (!standby || !buckets.some((bucket) => bucket.offline)) return buckets;
+  return buckets.map((bucket) => (bucket.offline ? { ...bucket, standby: true } : bucket));
+}
 
 interface NodeCardModelOptions {
   pingBucketCount?: number;
@@ -124,13 +131,15 @@ export function useNodeCardModel(
   // buildPingBuckets 的「从数据自推跨度」。四种视图都走这里，口径统一。
   const latencyWindowMs = useLatencyWindowMs();
   const carrierNames = useCarrierNames();
-  const pingBuckets = usePingBuckets(
+  const standby = meta?.standby === true;
+  const rawPingBuckets = usePingBuckets(
     ping,
     pingBucketCount,
     !multiPingActive,
     offlineSince,
     latencyWindowMs,
   );
+  const pingBuckets = useMemo(() => markStandbyBuckets(rawPingBuckets, standby), [rawPingBuckets, standby]);
   // 与 usePingBuckets 同理:窗口按分钟前移,不依赖数据刷新才滑动。
   const bucketNow = useMinuteClock(multiPingActive);
   // 行序按这台节点实际显示的线路排：站点设置打底、访客在卡片上换过的行盖上去（PingLineSwitcher），
@@ -159,12 +168,9 @@ export function useNodeCardModel(
         };
       return {
         ...line,
-        buckets: buildPingBuckets(
-          line,
-          pingBucketCount,
-          bucketNow,
-          offlineSince,
-          latencyWindowMs,
+        buckets: markStandbyBuckets(
+          buildPingBuckets(line, pingBucketCount, bucketNow, offlineSince, latencyWindowMs),
+          standby,
         ),
       };
     });
@@ -177,6 +183,7 @@ export function useNodeCardModel(
     offlineSince,
     pingBucketCount,
     realPingLines,
+    standby,
     uuid,
   ]);
 
@@ -298,6 +305,10 @@ export function useNodeCardModel(
       loadFraction: Math.max(0, Math.min(1, metrics.load1 / loadBaseline)),
       upRate: formatByteRate(metrics.netUp),
       downRate: formatByteRate(metrics.netDown),
+      // 三态口径见 utils/nodeStatus：isOffline 管「不在线」的灰度外观（故障离线和待机都有），
+      // 文字和颜色按 status 区分。
+      status: resolveNodeStatus(metrics.online, meta.standby),
+      isStandby: resolveNodeStatus(metrics.online, meta.standby) === "standby",
       isOnline: metrics.online === true,
       isOffline: metrics.online === false,
     };

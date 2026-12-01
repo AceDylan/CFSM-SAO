@@ -163,6 +163,15 @@ export function healthBarSlotModel(
   kind: "latency" | "loss",
   options?: HealthBarOptions,
 ): HealthBarSlotModel {
+  // 待机节点关机之后的格子：有意关机不是故障，画矮一截的中性灰。
+  if (bucket.offline && bucket.standby) {
+    return {
+      active: false,
+      heightFraction: HEALTH_INACTIVE_BAR_HEIGHT,
+      color: "var(--status-standby)",
+      alpha: 0.7,
+    };
+  }
   // 掉线段不是「没采到」，是节点没了：延迟和丢包都涂满红，两排颜色一致。
   if (bucket.offline) {
     return {

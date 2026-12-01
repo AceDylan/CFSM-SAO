@@ -783,6 +783,8 @@ export interface PingOverviewBucket {
   endAt: number | null;
   /** 整格都落在节点掉线之后：柱子涂红，而不是当成「没采到」的空格。 */
   offline?: boolean;
+  /** 掉线的是允许关机的节点（待机，见 utils/nodeStatus）：掉线段画中性灰，不涂红。 */
+  standby?: boolean;
 }
 
 /** 登录态。CF-Server-Monitor 没有 /api/me，由 /api/config 的 authorization 推导。 */

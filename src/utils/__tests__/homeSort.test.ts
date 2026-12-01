@@ -14,6 +14,7 @@ function node(partial: Partial<HomeNodeSummary> & Pick<HomeNodeSummary, "uuid">)
     hidden: false,
     region: "",
     online: true,
+    standby: false,
     trafficDown: 0,
     trafficUp: 0,
     netDown: 0,
@@ -57,6 +58,18 @@ describe("sortHomeNodes", () => {
       node({ uuid: "a", weight: 2 }),
     ];
     expect(order(nodes, "default", "asc")).toEqual(["a", "b", "off"]);
+  });
+
+  it("sinks a powered-off standby node below real outages, in every field", () => {
+    const nodes = [
+      node({ uuid: "laptop", online: false, standby: true, weight: 0 }),
+      node({ uuid: "down", online: false, weight: 9 }),
+      node({ uuid: "laptop-on", online: true, standby: true, weight: 5 }),
+      node({ uuid: "a", weight: 2 }),
+    ];
+    expect(order(nodes, "default", "asc")).toEqual(["a", "laptop-on", "down", "laptop"]);
+    expect(order(nodes, "name", "desc")).toEqual(["laptop-on", "a", "down", "laptop"]);
+    expect(reconcileSpeedOrder(nodes, ["laptop", "down", "laptop-on", "a"]).map((n) => n.uuid)).toEqual(["laptop-on", "a", "down", "laptop"]);
   });
 
   it("offline sinks even when direction is desc", () => {

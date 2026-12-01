@@ -7,6 +7,7 @@ import {
 } from "@/utils/format";
 import { resolveTrafficUsage } from "@/utils/traffic";
 import { InstancePanel } from "./InstancePanel";
+import { NODE_STATUS_LABELS, resolveNodeStatus } from "@/utils/nodeStatus";
 
 // Intl.DateTimeFormat 构造开销大，复用一个实例，别每次 metrics 更新都重建
 const TIME_FORMATTER = new Intl.DateTimeFormat("zh-CN", {
@@ -34,6 +35,7 @@ export function InstanceDetails({
   if (!meta || !metrics) return null;
 
   const isOnline = metrics.online;
+  const status = resolveNodeStatus(metrics.online, meta.standby);
   const uptime = formatUptimeDays(metrics.uptime);
   // 按 traffic_limit_type (max/sum/up/down/min) 归并上下行，和卡片、后端保持一致——
   // 对非 "sum" 节点直接把上下行相加是错的。配额用按周期重置的月度累计值。
@@ -53,13 +55,17 @@ export function InstanceDetails({
       title={panelTitle}
       titleAction={<InstanceSwitcher currentUuid={uuid} />}
       description={
-        isOnline ? undefined : "节点当前离线，以下展示最近一次上报的缓存数据。"
+        isOnline
+          ? undefined
+          : status === "standby"
+            ? "这是允许关机的节点，当前已关机待机（不算故障），以下展示关机前最后一次上报的数据。"
+            : "节点当前离线，以下展示最近一次上报的缓存数据。"
       }
     >
       <div className="instance-info-groups">
         <div className="instance-info-group">
           <div className="instance-info-group-title">系统</div>
-          <InfoRow label="状态" value={isOnline ? "在线" : "离线"} />
+          <InfoRow label="状态" value={NODE_STATUS_LABELS[status]} />
           <InfoRow
             label="CPU"
             value={`${meta.cpu_name || "—"}${meta.cpu_cores > 0 ? ` (x${meta.cpu_cores})` : ""}`}

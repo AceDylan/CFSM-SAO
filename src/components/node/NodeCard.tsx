@@ -102,6 +102,7 @@ export const NodeCard = memo(function NodeCard({
     pingError,
     isOnline,
     isOffline,
+    isStandby,
     osName,
   } = model;
   const renewalPrice = showCardPrice && Boolean(isPriceVisible) ? metaRenewalPrice : null;
@@ -111,7 +112,7 @@ export const NodeCard = memo(function NodeCard({
   return (
     <article
       id={`node-card-${uuid}`}
-      className={clsx("server-card", isOffline && "is-offline")}
+      className={clsx("server-card", isOffline && "is-offline", isStandby && "is-standby")}
     >
       <div className="server-card-content">
         <NodeCardHeader
@@ -133,6 +134,7 @@ export const NodeCard = memo(function NodeCard({
             downRate={downRate}
             trafficTrend={trafficTrend}
             isOnline={isOnline}
+            offlineLabel={isStandby ? "待机" : "离线"}
             redrawKey={redrawKey}
           />
 
@@ -302,6 +304,7 @@ function NodeTrafficSection({
   downRate,
   trafficTrend,
   isOnline,
+  offlineLabel,
   redrawKey,
 }: {
   node: NodeCardNode;
@@ -309,6 +312,7 @@ function NodeTrafficSection({
   downRate: ByteRateDisplay;
   trafficTrend: { up: TrafficTrendSample[]; down: TrafficTrendSample[] };
   isOnline: boolean;
+  offlineLabel: string;
   redrawKey: string;
 }) {
   return (
@@ -320,6 +324,7 @@ function NodeTrafficSection({
         total={formatBytes(node.trafficUp)}
         samples={trafficTrend.up}
         live={isOnline}
+        offlineLabel={offlineLabel}
         active={node.netUp > 0}
         redrawKey={redrawKey}
         color="var(--traffic-up)"
@@ -332,6 +337,7 @@ function NodeTrafficSection({
         total={formatBytes(node.trafficDown)}
         samples={trafficTrend.down}
         live={isOnline}
+        offlineLabel={offlineLabel}
         active={node.netDown > 0}
         redrawKey={redrawKey}
         color="var(--traffic-down)"
@@ -709,6 +715,7 @@ function TrafficStat({
   total,
   samples,
   live,
+  offlineLabel,
   active,
   redrawKey,
   color,
@@ -720,6 +727,8 @@ function TrafficStat({
   total: string;
   samples: TrafficTrendSample[];
   live: boolean;
+  /** 不在线时的说法：故障「离线」或允许关机节点的「待机」（utils/nodeStatus）。 */
+  offlineLabel: string;
   active: boolean;
   redrawKey: string;
   color: string;
@@ -744,8 +753,8 @@ function TrafficStat({
         <span
           className="traffic-stat-live"
           data-live={live ? "true" : "false"}
-          title={live ? (active ? "实时" : "空闲") : "离线"}
-          aria-label={live ? (active ? "实时" : "空闲") : "离线"}
+          title={live ? (active ? "实时" : "空闲") : offlineLabel}
+          aria-label={live ? (active ? "实时" : "空闲") : offlineLabel}
         >
           <span
             className="traffic-stat-live-dot"

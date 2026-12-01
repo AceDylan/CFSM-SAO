@@ -742,6 +742,7 @@ export const CompactNodeCard = memo(function CompactNodeCard({
     upRate,
     downRate,
     isOffline,
+    isStandby,
     latencyColor,
     lossColor,
     loadFraction,
@@ -761,7 +762,7 @@ export const CompactNodeCard = memo(function CompactNodeCard({
   return (
     <article
       id={`node-card-${uuid}`}
-      className={clsx("compact-node-card", isOffline && "is-offline")}
+      className={clsx("compact-node-card", isOffline && "is-offline", isStandby && "is-standby")}
     >
       <CompactNodeHeader
         node={node}

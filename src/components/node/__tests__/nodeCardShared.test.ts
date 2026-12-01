@@ -44,6 +44,19 @@ describe("healthBarSlotModel", () => {
     });
   });
 
+  it("paints buckets after an outage red, but a powered-off standby node's in neutral grey", () => {
+    const outage = { ...bucket(null, null), offline: true };
+    expect(healthBarSlotModel(outage, "latency")).toMatchObject({ active: true, heightFraction: 0.84 });
+    expect(healthBarSlotModel(outage, "latency").color).not.toContain("standby");
+    for (const kind of ["latency", "loss"] as const) {
+      expect(healthBarSlotModel({ ...outage, standby: true }, kind)).toMatchObject({
+        active: false,
+        heightFraction: 0.25,
+        color: "var(--status-standby)",
+      });
+    }
+  });
+
   it("keeps loss buckets on the same fixed-height visual language", () => {
     expect(healthBarSlotModel(bucket(20), "latency")).toMatchObject({
       active: true,

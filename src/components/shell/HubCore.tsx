@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useNodeOnlineSummaries } from "@/hooks/useNode";
 import { useVisibleNodes } from "@/hooks/useVisibleNodes";
-import { coreCounts, coreStatusLabel } from "@/utils/coreCounts";
+import { coreStatusLabel, countNodeStatuses } from "@/utils/nodeStatus";
 
 const TICK_ANGLES = Array.from({ length: 120 }, (_, i) => i * 3);
 
@@ -9,15 +9,15 @@ const TICK_ANGLES = Array.from({ length: 120 }, (_, i) => i * 3);
  * 内嵌在 Bookmark Hub 时首页顶部的星核：和 Hub 首页反应堆同一套刻度环，
  * 也是 Hub 光圈接力的起落点（位置经 hubEmbed 的 beacon 报给 Hub）。
  * 中间只写真实读数：可见节点里在线几台、离线几台。
- * 允许关机的节点（standby）关着时只记待机，不变洋红。
+ * 允许关机的节点（standby）关着时只记待机，不变洋红；口径与总览、卡片共用 nodeStatus。
  */
 export function HubCore() {
   const nodes = useVisibleNodes();
   const summaries = useNodeOnlineSummaries();
-  const counts = useMemo(
-    () => coreCounts(nodes, new Map(summaries.map((node) => [node.uuid, node.online]))),
-    [nodes, summaries],
-  );
+  const counts = useMemo(() => {
+    const onlineByUuid = new Map(summaries.map((node) => [node.uuid, node.online]));
+    return countNodeStatuses(nodes.map((node) => ({ online: onlineByUuid.get(node.uuid), standby: node.standby })));
+  }, [nodes, summaries]);
   const { online, offline, standby } = counts;
   const total = nodes.length;
   const summary = total === 0
@@ -26,7 +26,7 @@ export function HubCore() {
 
   return (
     <div
-      className={`hub-core${offline > 0 ? " is-alert" : ""}`}
+      className={`hub-core${offline > 0 ? " is-alert" : standby > 0 ? " is-standby" : ""}`}
       data-hub-core
       role="img"
       aria-label={`服务器星核：${summary}`}

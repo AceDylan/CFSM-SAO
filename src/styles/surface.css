@@ -2038,6 +2038,29 @@
   border-color: color-mix(in srgb, var(--border-strong) 70%, var(--chart-accent, var(--progress-cpu)) 30%);
 }
 
+/* 从首页资源水位直达过来：描一圈主色并亮一下（只播一次），告诉用户看哪张。 */
+.instance-chart-card[data-focused="true"] {
+  border-color: var(--chart-accent, var(--progress-cpu));
+  animation: instance-chart-focus 1.2s ease-out 1 both;
+}
+
+@keyframes instance-chart-focus {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--chart-accent, var(--progress-cpu)) 55%, transparent);
+  }
+
+  100% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--chart-accent, var(--progress-cpu)) 0%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .instance-chart-card[data-focused="true"] {
+    animation: none;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--chart-accent, var(--progress-cpu)) 45%, transparent);
+  }
+}
+
 .instance-chart-card-head {
   display: flex;
   align-items: flex-start;

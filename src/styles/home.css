@@ -4450,11 +4450,48 @@
 
 .resource-peak {
   display: grid;
-  grid-template-columns: 30px minmax(40px, 1fr) minmax(0, 34%) 46px;
+  grid-template-columns: 30px minmax(40px, 1fr) minmax(0, 34%) 46px 12px;
   align-items: center;
   gap: 8px;
+  margin: -3px -6px;
+  padding: 3px 6px;
+  border-radius: 8px;
   font-size: 11.5px;
   color: var(--text-tertiary);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 140ms ease;
+}
+
+/* 每行可点：直达那台的图表卡片。 */
+.resource-peak:focus-visible {
+  outline: 2px solid var(--accent-500);
+  outline-offset: 0;
+}
+
+.resource-peak:active {
+  background: color-mix(in srgb, var(--text-tertiary) 14%, transparent);
+}
+
+@media (hover: hover) {
+  .resource-peak:hover {
+    background: color-mix(in srgb, var(--text-tertiary) 9%, transparent);
+  }
+
+  .resource-peak:hover .resource-peak-name {
+    color: var(--text-primary);
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .resource-peak {
+    min-height: 32px;
+  }
+}
+
+.resource-peak-go {
+  color: var(--text-tertiary);
+  opacity: 0.7;
 }
 
 .resource-peak-bar {
@@ -4503,6 +4540,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .resource-peak,
   .resource-peak-fill {
     transition: none;
   }

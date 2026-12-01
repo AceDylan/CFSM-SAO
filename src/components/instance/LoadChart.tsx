@@ -35,6 +35,7 @@ import { historyChartRangeSeconds, historyCoverageLabel } from "@/utils/historyR
 import { resolveLoadRecordTotals } from "@/utils/loadMetrics";
 import { usePreferences } from "@/hooks/usePreferences";
 import type { LoadRecord, NodeMetrics } from "@/types/cfsm";
+import { anchorScroll, type ChartFocus } from "@/utils/scrollAnchor";
 
 const LOAD_HISTORY_SAMPLE_LIMIT = 360;
 const LOAD_HISTORY_RENDER_LIMIT = 720;
@@ -297,6 +298,8 @@ const ChartCard = memo(function ChartCard({
   xRange,
   fillAllSeries,
   accent,
+  anchor,
+  highlighted = false,
 }: {
   icon: ReactNode;
   title: string;
@@ -316,6 +319,10 @@ const ChartCard = memo(function ChartCard({
   fillAllSeries?: boolean;
   /** 卡片边框/图标的主色。默认跟随第一条线，指标本身有固定色时用它覆盖。 */
   accent?: string;
+  /** 资源水位直达的落点（`?focus=`）。 */
+  anchor?: ChartFocus;
+  /** 刚直达过来：亮一下边框，告诉用户看哪张。 */
+  highlighted?: boolean;
 }) {
   const { w, h, ref: chartSizeRef } = useResponsiveChartSize("grid");
   const dataRef = useRef<uPlot.AlignedData>([[]]);
@@ -394,6 +401,8 @@ const ChartCard = memo(function ChartCard({
   return (
     <div
       className="instance-chart-card"
+      data-chart-anchor={anchor}
+      data-focused={highlighted ? "true" : undefined}
       style={{ "--chart-accent": accent ?? colors[0] } as CSSProperties}
     >
       <header className="instance-chart-card-head">
@@ -419,14 +428,22 @@ const ChartCard = memo(function ChartCard({
   );
 });
 
+/** 直达后高亮多久。 */
+const FOCUS_HIGHLIGHT_MS = 2_400;
+
+const navInset = () => document.querySelector(".mao-top-nav-bar")?.getBoundingClientRect().height ?? 0;
+
 export function LoadChart({
   uuid,
   hours,
   active = true,
+  focus = null,
 }: {
   uuid: string;
   hours: number;
   active?: boolean;
+  /** 从首页资源水位点进来时要停在哪张卡片上。 */
+  focus?: ChartFocus | null;
 }) {
   // 「实时」档（hours=0）用 10 分钟窗口取种子，而不是偷偷请求 1 小时。
   const queryHours = hours === 0 ? REALTIME_HISTORY_HOURS : hours;
@@ -561,6 +578,26 @@ export function LoadChart({
     [data, isRealtime, points],
   );
 
+  // 直达：数据到了、卡片画出来以后才滚过去，并跟住一会儿，免得被随后的渲染挤走。每次进来只做一次。
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const anchoredRef = useRef<string | null>(null);
+  const [highlightKey, setHighlightKey] = useState<ChartFocus | null>(null);
+  const chartsReady = !isLoading && points.length > 0;
+  useEffect(() => {
+    const key = focus ? `${uuid}:${focus}` : null;
+    if (!key || !active || !chartsReady || anchoredRef.current === key) return;
+    const target = gridRef.current?.querySelector(`[data-chart-anchor="${focus}"]`);
+    if (!target) return;
+    anchoredRef.current = key;
+    const release = anchorScroll(target, { topInset: navInset });
+    setHighlightKey(focus);
+    const timer = window.setTimeout(() => setHighlightKey(null), FOCUS_HIGHLIGHT_MS);
+    return () => {
+      release();
+      window.clearTimeout(timer);
+    };
+  }, [active, chartsReady, focus, uuid]);
+
   if (isLoading) {
     return <InstanceChartLoading title="负载图表" />;
   }
@@ -625,10 +662,12 @@ export function LoadChart({
       }
       className="instance-chart-panel"
     >
-      <div className="instance-chart-grid">
+      <div className="instance-chart-grid" ref={gridRef}>
         <ChartCard
           icon={<Cpu size={13} />}
           title="CPU"
+          anchor="cpu"
+          highlighted={highlightKey === "cpu"}
           uuid={uuid}
           value={
             isRealtime && node
@@ -649,6 +688,8 @@ export function LoadChart({
         <ChartCard
           icon={<MemoryStick size={13} />}
           title="内存"
+          anchor="ram"
+          highlighted={highlightKey === "ram"}
           uuid={uuid}
           value={
             isRealtime && node
@@ -682,6 +723,8 @@ export function LoadChart({
           <ChartCard
             icon={<HardDrive size={13} />}
             title="磁盘 IO"
+            anchor="disk"
+            highlighted={highlightKey === "disk"}
             uuid={uuid}
             value={
               latestDiskIo
@@ -705,6 +748,8 @@ export function LoadChart({
           <ChartCard
             icon={<HardDrive size={13} />}
             title="磁盘"
+            anchor="disk"
+            highlighted={highlightKey === "disk"}
             uuid={uuid}
             value={diskUsageLabel}
             note="已用空间"

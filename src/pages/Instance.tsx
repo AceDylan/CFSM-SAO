@@ -1,5 +1,5 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, useSearchParams, Link } from "react-router-dom";
 import { ChevronLeft } from "lucide-react";
 import "uplot/dist/uPlot.min.css";
 import { InstanceDetails } from "@/components/instance/InstanceDetails";
@@ -14,6 +14,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useNodeMeta, useNodeStoreStatus, useRealtimeFocus } from "@/hooks/useNode";
 import { useThemeSettings } from "@/hooks/useThemeSettings";
 import { ANONYMOUS_MAX_HISTORY_HOURS } from "@/services/api";
+import { parseChartFocus } from "@/utils/scrollAnchor";
 
 // 0.167（10 分钟）：官方规范铁律要求详情页默认 10 分钟历史曲线，大幅降低 D1 行读取。
 const DEFAULT_PING_HOURS = 0.167;
@@ -50,6 +51,9 @@ function RangeSelector({
 
 export function Instance() {
   const { uuid } = useParams<{ uuid: string }>();
+  // 首页资源水位点进来带 ?focus=cpu|ram|disk：负载图表加载完后停在那张卡片上。
+  const [searchParams] = useSearchParams();
+  const focus = parseChartFocus(searchParams.get("focus"));
   const { data: me } = useAuth();
   const themeSettings = useThemeSettings();
   const meta = useNodeMeta(uuid ?? "");
@@ -152,7 +156,8 @@ export function Instance() {
         <ChevronLeft size={14} />
         返回
       </Link>
-      <InstanceDetails uuid={uuid} onNodeReady={alignCharts} />
+      {/* 直达某张卡片时由 LoadChart 自己滚过去，这里不再把图表控制条拉进视口，免得两边抢。 */}
+      <InstanceDetails uuid={uuid} onNodeReady={focus ? undefined : alignCharts} />
       <div ref={chartControlsRef} className="instance-chart-controls">
         <div className="instance-segmented">
           <button
@@ -199,7 +204,7 @@ export function Instance() {
           hidden={chartType !== "load"}
           aria-hidden={chartType !== "load"}
         >
-          <LoadChart uuid={uuid} hours={loadHours} active={chartType === "load"} />
+          <LoadChart uuid={uuid} hours={loadHours} active={chartType === "load"} focus={focus} />
         </div>
         <div
           className="instance-chart-view"

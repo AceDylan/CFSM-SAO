@@ -608,7 +608,11 @@ describe("快照同步", () => {
     const store = await loadStore(), release = store.retainStore();
     await vi.advanceTimersByTimeAsync(0);
     const conn = mocks.connections.find((c) => c.ids.includes("node-a"))!;
+    for (const each of mocks.connections) each.setAvailable(true);
     conn.setAvailable(false);
+    // 宽限期内先保持原样，连不回来才改成待确认。
+    expect(store.getNodeMetricsSnapshot("node-a")?.online).toBe(true);
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(store.getNodeMetricsSnapshot("node-a")?.online).toBeNull();
     expect(store.getNodeMetricsSnapshot("node-a")?.lastKnownOnline).toBe(true);
     expect(store.getNodeMetricsSnapshot("node-b")?.online).toBe(true);
@@ -619,6 +623,26 @@ describe("快照同步", () => {
     await vi.advanceTimersByTimeAsync(3000);
     expect(store.getNodeMetricsSnapshot("node-a")?.online).toBe(true);
     expect(store.getHomeNodeSummariesSnapshot().find(n => n.uuid === "node-a")?.bandwidthSampleAt).toBeGreaterThan(0);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("a brief socket drop that reconnects never flips nodes to unknown", async () => {
+    mocks.getServersSnapshot.mockResolvedValue(snapshot(["node-a"]));
+    const store = await loadStore(), release = store.retainStore();
+    await vi.advanceTimersByTimeAsync(0);
+    const conn = mocks.connections[0];
+    conn.setAvailable(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const seen: unknown[] = [];
+    const stop = store.subscribeToNodeMetrics("node-a", () => seen.push(store.getNodeMetricsSnapshot("node-a")?.online));
+    conn.setAvailable(false);
+    await vi.advanceTimersByTimeAsync(3_000);
+    conn.setAvailable(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(store.getNodeMetricsSnapshot("node-a")?.online).toBe(true);
+    expect(seen).not.toContain(null);
+    stop();
     release();
     await vi.advanceTimersByTimeAsync(0);
   });

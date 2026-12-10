@@ -101,6 +101,11 @@ interface NodeTrafficTrend {
 const POLL_REFRESH_INTERVAL_MS = 5_000;
 /** 新建的 WebSocket 给一个轮询周期握手，期间不算「连不上」，见 {@link realtimeKnownUnavailable}。 */
 const WS_CONNECT_GRACE_MS = POLL_REFRESH_INTERVAL_MS;
+/**
+ * 断线多久才把节点改成「待确认」。wsClient 断线后 1/2/4 秒就会重连，Worker 重新部署、手机切网络
+ * 都是一两秒的事；立刻改会让所有卡片一起闪成待确认，重连后还要等各节点再报一次才变回来。
+ */
+const WS_DROP_GRACE_MS = 10_000;
 /** 离线是"超过阈值没有上报"，没有事件驱动，纯前端定时重算。 */
 const ONLINE_RECHECK_INTERVAL_MS = 15_000;
 
@@ -1167,9 +1172,7 @@ function refreshOnlineFlags() {
     if (!raw || !metrics) continue;
     if (realtimeFocusUuid && uuid !== realtimeFocusUuid) continue;
     const site = latestBaseByServerId.get(uuid);
-    if (site != null && !connectedBases.has(site) && now - connectionsCreatedAt >= WS_CONNECT_GRACE_MS) {
-      unconfirmedNodes.add(uuid);
-    }
+    if (site != null && realtimeLost(site, now)) unconfirmedNodes.add(uuid);
     const online = unconfirmedNodes.has(uuid) ? null : isServerOnline(raw, now);
     if (online === metrics.online) continue;
     if (nextMetricsByUuid === state.metricsByUuid) {
@@ -1207,6 +1210,17 @@ const connectionsByBase = new Map<string, WsConnection>();
 const connectedBases = new Set<string>();
 /** 这一轮连接从何时开始建（从一条都没有到建起第一条），握手宽限期从这里算。 */
 let connectionsCreatedAt = 0;
+/** 连上过又断掉的后端 → 断开时刻，断线宽限期从这里算（见 WS_DROP_GRACE_MS）。 */
+const droppedAtByBase = new Map<string, number>();
+
+/** 这个后端的实时连接确实不在了：没连上或断开都已超过各自的宽限期。 */
+function realtimeLost(base: string, now: number): boolean {
+  if (connectedBases.has(base)) return false;
+  const droppedAt = droppedAtByBase.get(base);
+  return droppedAt == null
+    ? now - connectionsCreatedAt >= WS_CONNECT_GRACE_MS
+    : now - droppedAt >= WS_DROP_GRACE_MS;
+}
 
 /** 最近一次快照给出的「节点 → 所属后端」：切换详情页焦点时照它重排订阅，不必等下一次同步。 */
 let latestBaseByServerId = new Map<string, string>();
@@ -1273,13 +1287,12 @@ function updateWsSubscriptions(baseByServerId: Map<string, string>) {
         onBatch: enqueueWsSamples,
         onAvailabilityChange: (available) => {
           if (realtimePaused() || !started || (!available && !connectionsByBase.has(base))) return;
-          if (available) connectedBases.add(base);
-          else {
-            connectedBases.delete(base);
-            for (const [id, site] of latestBaseByServerId) {
-              if (site === base && (!realtimeFocusUuid || realtimeFocusUuid === id)) unconfirmedNodes.add(id);
-            }
-            refreshOnlineFlags();
+          if (available) {
+            connectedBases.add(base);
+            droppedAtByBase.delete(base);
+          } else if (connectedBases.delete(base)) {
+            // 先记下断开时刻，宽限期内没连回来再由 refreshOnlineFlags 改成待确认。
+            droppedAtByBase.set(base, Date.now());
           }
           setRealtimeConnected(connectedBases.size > 0);
         },
@@ -1303,6 +1316,7 @@ function closeAllConnections() {
   for (const connection of connectionsByBase.values()) connection.close();
   connectionsByBase.clear();
   connectedBases.clear();
+  droppedAtByBase.clear();
   realtimeConnected = false;
   clearRealtimeSessionClock();
 }

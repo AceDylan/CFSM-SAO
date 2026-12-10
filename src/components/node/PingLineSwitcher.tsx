@@ -223,7 +223,7 @@ function PingLineMenu({
       aria-label="切换线路"
       onKeyDown={handleKeyDown}
     >
-      <div className="px-2 py-1 text-[11px] text-(--text-muted)">选择线路仅在本机预览</div>
+      <div className="ping-line-menu-note">选择线路仅在本机预览</div>
       {options.map((taskId) => {
         const active = taskId === currentTaskId;
         // 已经在别的行显示的线路：选它是两行互换，不会画出两行一样的。
@@ -243,33 +243,36 @@ function PingLineMenu({
           </button>
         );
       })}
+      {(customized || canUndo || (canPublish && siteCustomized)) && (
+        <div className="ping-line-menu-divider" role="separator" />
+      )}
       {customized && (
-        <>
-          <div className="ping-line-menu-divider" role="separator" />
-          <button
-            type="button"
-            className="ping-line-menu-item"
-            title="这台节点的线路恢复成站点设置"
-            onClick={reset}
-          >
-            <RotateCcw size={13} aria-hidden />
-            <span className="ping-line-menu-label">取消本机预览</span>
-          </button>
-        </>
+        <button
+          type="button"
+          className="ping-line-menu-item"
+          title="这台节点的线路恢复成站点设置"
+          onClick={reset}
+        >
+          <RotateCcw size={13} aria-hidden />
+          <span className="ping-line-menu-label">取消本机预览</span>
+        </button>
       )}
       {canPublish && customized && (
         <button type="button" className="ping-line-menu-item" onClick={() => { publishNodePingLines(uuid); onClose(true); }}>
-          <CloudUpload size={13} aria-hidden />设为此节点的本站默认
+          <CloudUpload size={13} aria-hidden />
+          <span className="ping-line-menu-label">设为此节点的本站默认</span>
         </button>
       )}
       {canUndo && (
         <button type="button" className="ping-line-menu-item" onClick={() => { undoNodePingPublish(uuid); onClose(true); }}>
-          <RotateCcw size={13} aria-hidden />撤销上次本站换线
+          <RotateCcw size={13} aria-hidden />
+          <span className="ping-line-menu-label">撤销上次本站换线</span>
         </button>
       )}
       {canPublish && siteCustomized && (
         <button type="button" className="ping-line-menu-item" onClick={() => { publishNodePingLines(uuid, true); onClose(true); }}>
-          <RotateCcw size={13} aria-hidden />本站此节点改回通用线路
+          <RotateCcw size={13} aria-hidden />
+          <span className="ping-line-menu-label">本站此节点改回通用线路</span>
         </button>
       )}
     </div>,

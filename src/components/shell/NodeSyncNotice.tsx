@@ -20,7 +20,7 @@ export function NodeSyncNotice({ status, missing = false, unknown = 0 }: {
   return (
     <div className="node-sync-notice">
       <div role="status"><strong>{title}</strong><p>{detail}</p></div>
-      {!realtimeSessionExpired && <button type="button" className="instance-toggle-button" disabled={busy}
+      {!realtimeSessionExpired && <button type="button" className="theme-manage-button" disabled={busy}
         onClick={() => void retryNodeSync()}>{busy ? "同步中" : "立即重试"}</button>}
     </div>
   );

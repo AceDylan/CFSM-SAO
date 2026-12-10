@@ -29,7 +29,7 @@ export const NODE_STATUS_LABELS: Record<NodeStatus, string> = {
   online: "在线",
   offline: "离线",
   standby: "待机",
-  unknown: "状态未知",
+  unknown: "待确认",
 };
 
 export interface NodeStatusCounts {

@@ -1,5 +1,7 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FleetNodeLink as Link } from "@/hooks/useFleetNavigation";
+import { NodeStatusBadge } from "./NodeStatusBadge";
+import type { NodeStatus } from "@/utils/nodeStatus";
 import {
   Cpu,
   Gauge,
@@ -119,6 +121,7 @@ export const NodeCard = memo(function NodeCard({
           node={node}
           subtitle={subtitle}
           osName={osName}
+          status={model.status}
         />
 
         <div className="server-card-stack">
@@ -201,10 +204,12 @@ function NodeCardHeader({
   node,
   subtitle,
   osName,
+  status,
 }: {
   node: NodeCardNode;
   subtitle: string;
   osName: string;
+  status: NodeStatus;
 }) {
   const detailLabels = nodeDetailLinkLabels(node.name, osName);
   return (
@@ -219,6 +224,7 @@ function NodeCardHeader({
           >
             {node.name}
           </Link>
+          <NodeStatusBadge status={status} />
         </div>
         {(subtitle || node.ipv4 || node.ipv6) && (
           <div className="server-card-subtitle-row">

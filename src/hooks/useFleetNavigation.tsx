@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { isHubEmbed } from "@/services/hubEmbed";
 
 type ListPath = "/" | "/assets";
 type Origin = { path: ListPath; search: string; entryKey: string; steps: number };
@@ -23,8 +24,15 @@ function readOrigin(state: unknown): Origin | null {
     Number.isSafeInteger(value.steps) && value.steps! > 0 ? value as Origin : null;
 }
 
+/** 列表这一条的记录名；从详情页「返回」新开的一条沿用原来那条的记录（见 FleetBackLink）。 */
+function useEntryKey(): string {
+  const { key, state } = useLocation();
+  const restored = (state as { fleetEntry?: unknown } | null)?.fleetEntry;
+  return typeof restored === "string" ? restored : key;
+}
+
 export function useFleetListControl<T>(name: string, initial: T) {
-  const { key } = useLocation();
+  const key = useEntryKey();
   const [value, setValue] = useState<T>(() =>
     Object.hasOwn(entries.get(key)?.controls ?? {}, name) ? entries.get(key)!.controls[name] as T : initial,
   );
@@ -33,7 +41,7 @@ export function useFleetListControl<T>(name: string, initial: T) {
 }
 
 export function useRestoreFleetPosition(ready: boolean) {
-  const { key } = useLocation();
+  const key = useEntryKey();
   const restored = useRef<string | null>(null);
   useEffect(() => {
     if (!ready || restored.current === key) return;
@@ -45,7 +53,8 @@ export function useRestoreFleetPosition(ready: boolean) {
 }
 
 function useOrigin() {
-  const { key, pathname, search } = useLocation();
+  const { pathname, search } = useLocation();
+  const key = useEntryKey();
   return listPath(pathname) ? { path: pathname, entryKey: key, search, steps: 1 } : null;
 }
 const recordPosition = (origin: Origin | null) => {
@@ -89,7 +98,11 @@ export function FleetBackLink({ children, ...props }: Omit<LinkProps, "to">) {
   const navigate = useNavigate();
   const origin = readOrigin(state);
   return <Link {...props} to={origin ? { pathname: origin.path, search: origin.search } : "/"}
+    state={origin ? { fleetEntry: origin.entryKey } : null}
     replace onClick={(event) => {
+      // 嵌在 Hub 里时浏览历史是和 Hub 共用的：详情开着切走再回来，Hub 已在上面记了新的一条，
+      // 往回退会把整个 Hub 退到别的页。所以框里只换掉详情这一条，筛选和滚动位置靠 fleetEntry 带回去。
+      if (isHubEmbed()) return;
       // Only pop an app-recorded entry; never send an externally opened detail offsite.
       if (origin && entries.has(origin.entryKey) && plainClick(event)) {
         event.preventDefault();

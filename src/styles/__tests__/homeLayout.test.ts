@@ -43,6 +43,16 @@ describe("home responsive layout contracts", () => {
     }
   });
 
+  it("styles the floating prompt and the line menu that position themselves over the page", () => {
+    expect(surfaceCss).toMatch(/\.realtime-session-prompt,\s*\.ping-line-menu \{\s*position: fixed;/);
+    for (const name of ["prompt-icon", "prompt-actions", "prompt-button"]) {
+      expect(surfaceCss).toContain(`.realtime-session-${name}`);
+    }
+    for (const name of ["item", "label", "hint", "divider", "note"]) {
+      expect(surfaceCss).toContain(`.ping-line-menu-${name}`);
+    }
+  });
+
   it("resets child panels on collapse and keeps home-only routing out of controls", () => {
     expect(controlsSource).toContain("if (nextCollapsed) setColorsOpen(false)");
     expect(controlsSource).not.toContain("useLocation");

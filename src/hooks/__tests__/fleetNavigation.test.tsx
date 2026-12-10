@@ -40,7 +40,9 @@ async function app(path: string, key: string) {
   return { router, click, el, dispose };
 }
 
-afterEach(() => { vi.restoreAllMocks(); });
+const hub = vi.hoisted(() => ({ embed: false }));
+vi.mock("@/services/hubEmbed", () => ({ isHubEmbed: () => hub.embed }));
+afterEach(() => { hub.embed = false; vi.restoreAllMocks(); });
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 describe("fleet drill-down history", () => {
   it.each([["/", "#matrix"], ["/assets", "#node"]])("retains source %s, filter and scroll after switching detail", async (path, action) => {
@@ -53,6 +55,23 @@ describe("fleet drill-down history", () => {
     expect(router.state.location.pathname).toBe(path);
     expect(el.querySelector("b")?.textContent).toBe(path + ":sorted");
     expect(scroll).toHaveBeenCalledWith({ top: 438, behavior: "instant" });
+    await dispose();
+  });
+  it("inside the Hub frame, back replaces the detail instead of popping the shared history", async () => {
+    hub.embed = true;
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(512);
+    const scroll = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const { router, click, el, dispose } = await app("/assets", "hub-list");
+    const go = vi.spyOn(router, "navigate");
+    for (let round = 0; round < 2; round++) {
+      await click(round ? "#node" : "#filter");
+      if (!round) await click("#node");
+      await click("#next"); await click("#back");
+      expect(router.state.historyAction).toBe("REPLACE");
+      expect(el.querySelector("b")?.textContent).toBe("/assets:sorted");
+      expect(scroll).toHaveBeenLastCalledWith({ top: 512, behavior: "instant" });
+    }
+    expect(go.mock.calls.some(([to]) => typeof to === "number")).toBe(false);
     await dispose();
   });
   it("also restores when using the browser Back action", async () => {

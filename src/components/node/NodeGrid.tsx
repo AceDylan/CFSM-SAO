@@ -1303,7 +1303,11 @@ export function NodeGrid() {
 
   if (!themeSettings.isReady || !storeHydrated) {
     if (!nodeInfoError) return null;
-    return <NodeSyncNotice status={storeStatus} />;
+    return (
+      <div className="flex h-[40vh] items-center justify-center">
+        <NodeSyncNotice status={storeStatus} />
+      </div>
+    );
   }
 
   // 资产页悬浮入口 + 首页概览卡在「空节点」与正常两个分支里完全一致，提取一次复用。
@@ -1390,9 +1394,9 @@ export function NodeGrid() {
           </div>
         )}
         {faultsOnly && (
-          <div className="flex flex-wrap items-center gap-3 mb-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-[13px] text-(--text-secondary)">
             <span role="status">{filteredNodes.length ? `故障离线：${filteredNodes.length} 台（不含待机）` : "当前没有故障离线节点"}</span>
-            <button type="button" className="control-button px-3 py-1" onClick={() => {
+            <button type="button" className="theme-manage-button" onClick={() => {
               setFaultsOnly(false);
               listRef.current?.focus({ preventScroll: true });
             }}>退出故障筛选</button>

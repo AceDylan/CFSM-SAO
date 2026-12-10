@@ -136,6 +136,10 @@
   letter-spacing: -0.02em;
   transition: color 160ms ease;
 }
+/* 后面跟着状态标签时按名字宽度收，标签紧挨名字。 */
+.server-card-title-link:not(:last-child) {
+  flex: 0 1 auto;
+}
 .server-card-title-link:hover {
   color: var(--progress-cpu);
 }

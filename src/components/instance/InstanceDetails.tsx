@@ -57,6 +57,8 @@ export function InstanceDetails({
       description={
         isOnline
           ? undefined
+          : status === "unknown"
+            ? `状态待确认，不代表节点离线。${metrics.lastKnownOnline == null ? "" : `上次已知状态：${NODE_STATUS_LABELS[resolveNodeStatus(metrics.lastKnownOnline, meta.standby)]}。`}以下为缓存数据。`
           : status === "standby"
             ? "这是允许关机的节点，当前已关机待机（不算故障），以下展示关机前最后一次上报的数据。"
             : "节点当前离线，以下展示最近一次上报的缓存数据。"

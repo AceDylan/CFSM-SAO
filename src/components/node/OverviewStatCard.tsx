@@ -22,6 +22,9 @@ import { getRenewalReminders } from "@/utils/renewalReminder";
 export interface OverviewData {
   totalNodes?: number;
   onlineNodes?: number;
+  unknownNodes?: number;
+  sourceIncomplete?: boolean;
+  bandwidthSampleAt?: number;
   /** 故障离线（不含待机），口径见 utils/nodeStatus。 */
   offlineNodes?: number;
   /** 待机：允许关机的节点关着，不算离线、不拉低在线率。 */
@@ -140,40 +143,32 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
 }) => {
   const [renewalPopoverOpen, setRenewalPopoverOpen] = React.useState(false);
 
-  const totalTcpConn = overview?.totalTcpConn ?? 1250;
-  const totalUdpConn = overview?.totalUdpConn ?? 90;
+  const totalTcpConn = overview?.totalTcpConn ?? 0;
+  const totalUdpConn = overview?.totalUdpConn ?? 0;
   const totalConnections = totalTcpConn + totalUdpConn;
-
-  const avgCpu = overview?.avgCpu ?? 66.6;
-  const onlineNodes = overview?.onlineNodes ?? 5;
-  const offlineNodes = overview?.offlineNodes ?? 1;
+  const avgCpu = overview?.avgCpu ?? 0;
+  const onlineNodes = overview?.onlineNodes ?? 0;
+  const offlineNodes = overview?.offlineNodes ?? 0;
   const standbyNodes = overview?.standbyNodes ?? 0;
-  const totalNodes = overview?.totalNodes ?? 6;
-  const expectedOnline = totalNodes - standbyNodes;
-  const onlinePct = expectedOnline > 0 ? (onlineNodes / expectedOnline) * 100 : totalNodes > 0 ? 0 : 83.3;
-
-  const totalRamUsed = overview?.totalRamUsed ?? 54653452288;
-  const totalRamTotal = overview?.totalRamTotal ?? 92340551680;
+  const totalNodes = overview?.totalNodes ?? 0;
+  const expectedOnline = totalNodes - standbyNodes - (overview?.unknownNodes ?? 0);
+  const onlinePct = expectedOnline > 0 ? (onlineNodes / expectedOnline) * 100 : null;
+  const totalRamUsed = overview?.totalRamUsed ?? 0;
+  const totalRamTotal = overview?.totalRamTotal ?? 0;
   const [ramUsedValue, ramUsedUnit] = formatBytes(totalRamUsed).split(" ");
-  const ramPct = totalRamTotal > 0 ? (totalRamUsed / totalRamTotal) * 100 : 59.2;
-
-  const totalDiskUsed = overview?.totalDiskUsed ?? 680749000000;
-  const totalDiskTotal = overview?.totalDiskTotal ?? 2099900000000;
+  const ramPct = totalRamTotal > 0 ? (totalRamUsed / totalRamTotal) * 100 : null;
+  const totalDiskUsed = overview?.totalDiskUsed ?? 0;
+  const totalDiskTotal = overview?.totalDiskTotal ?? 0;
   const [diskUsedValue, diskUsedUnit] = formatBytes(totalDiskUsed).split(" ");
-  const diskPct = totalDiskTotal > 0 ? (totalDiskUsed / totalDiskTotal) * 100 : 32.3;
-
-  const totalSwapUsed = overview ? (overview.totalSwapUsed ?? 0) : 7516192768;
-  const totalSwapTotal = overview ? (overview.totalSwapTotal ?? 0) : 23622320128;
+  const diskPct = totalDiskTotal > 0 ? (totalDiskUsed / totalDiskTotal) * 100 : null;
+  const totalSwapUsed = overview?.totalSwapUsed ?? 0;
+  const totalSwapTotal = overview?.totalSwapTotal ?? 0;
   const [swapUsedValue, swapUsedUnit] = formatBytes(totalSwapUsed).split(" ");
-  const swapPct = overview?.swapPct ?? (totalSwapTotal > 0 ? (totalSwapUsed / totalSwapTotal) * 100 : (overview ? 0 : 31.8));
-
-  const netUp = overview ? (overview.netUp ?? 0) : 44459622;
-  const netDown = overview ? (overview.netDown ?? 0) : 64277708;
-  const netTotal = netUp + netDown;
-  const [bandwidthTotalValue, bandwidthTotalUnit] = formatBytes(netTotal).split(" ");
-
-  const totalProcesses = overview ? (overview.totalProcesses ?? 0) : 1842;
-  const totalCores = overview ? (overview.totalCores ?? 0) : 64;
+  const swapPct = overview?.swapPct ?? (totalSwapTotal > 0 ? totalSwapUsed / totalSwapTotal * 100 : 0);
+  const netUp = overview?.netUp ?? 0, netDown = overview?.netDown ?? 0;
+  const [bandwidthTotalValue, bandwidthTotalUnit] = formatBytes(netUp + netDown).split(" ");
+  const totalProcesses = overview?.totalProcesses ?? 0;
+  const totalCores = overview?.totalCores ?? 0;
 
   const renderAssetValue = () => {
     if (!isPriceVisible) return "保密";
@@ -202,6 +197,19 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
     onClick,
   };
 
+  const liveCards: readonly OverviewCardId[] = ["connections", "cpu", "ram", "disk", "bandwidth", "swap", "process"];
+  const partialCoverage = Boolean(overview?.sourceIncomplete) || (overview?.unknownNodes ?? 0) > 0;
+  if (liveCards.includes(cardId) && (onlineNodes === 0 ||
+    (cardId === "ram" && totalRamTotal <= 0) || (cardId === "disk" && totalDiskTotal <= 0) ||
+    (cardId === "bandwidth" && overview?.bandwidthSampleAt === 0))) {
+    return <div data-metric={cardId} {...cardProps}>
+      <div className="mao-stat-head"><span className="mao-stat-label">{OVERVIEW_CARD_TITLES[cardId]}</span></div>
+      <div className="mao-stat-value">—</div>
+      <div className="mao-stat-footer"><span className="mao-stat-caption">暂无已确认读数</span></div>
+    </div>;
+  }
+  const observedScope = partialCoverage ? " · 仅已确认节点" : "";
+
   switch (cardId) {
     case "connections":
       return (
@@ -209,7 +217,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
               <StatMetricIcon metric="connections" icon={Network} />
-              <span className="mao-stat-label">活跃连接</span>
+              <span className="mao-stat-label">活跃连接{observedScope}</span>
             </div>
           </div>
           <div className="mao-stat-value">
@@ -232,11 +240,11 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
               <StatMetricIcon metric="cpu" icon={Cpu} />
-              <span className="mao-stat-label">平均 CPU</span>
+              <span className="mao-stat-label">平均 CPU{observedScope}</span>
             </div>
           </div>
           <div className="mao-stat-value">
-            {avgCpu.toFixed(1)} <span className="mao-stat-unit">%</span>
+            {onlineNodes > 0 ? <>{avgCpu.toFixed(1)} <span className="mao-stat-unit">%</span></> : "—"}
           </div>
           <div className="mao-stat-footer">
             <span className="mao-stat-caption">
@@ -252,7 +260,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
               <StatMetricIcon metric="ram" icon={Layers} />
-              <span className="mao-stat-label">内存用量</span>
+              <span className="mao-stat-label">内存用量{observedScope}</span>
             </div>
           </div>
           <div className="mao-stat-value">
@@ -263,7 +271,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
               className="mao-stat-caption"
               title={`已用: ${formatBytes(totalRamUsed)} / 总量: ${formatBytes(totalRamTotal)}`}
             >
-              共 {formatBytes(totalRamTotal)} · {ramPct.toFixed(1)}%
+              共 {formatBytes(totalRamTotal)} · {ramPct === null ? "—" : `${ramPct.toFixed(1)}%`}
             </span>
           </div>
         </div>
@@ -275,7 +283,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
               <StatMetricIcon metric="disk" icon={HardDrive} />
-              <span className="mao-stat-label">硬盘用量</span>
+              <span className="mao-stat-label">硬盘用量{observedScope}</span>
             </div>
           </div>
           <div className="mao-stat-value">
@@ -286,7 +294,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
               className="mao-stat-caption"
               title={`已用: ${formatBytes(totalDiskUsed)} / 总量: ${formatBytes(totalDiskTotal)}`}
             >
-              共 {formatBytes(totalDiskTotal)} · {diskPct.toFixed(1)}%
+              共 {formatBytes(totalDiskTotal)} · {diskPct === null ? "—" : `${diskPct.toFixed(1)}%`}
             </span>
           </div>
         </div>
@@ -298,9 +306,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
             name: overview.recentRebootNode.name,
             ...formatRebootAgo(overview.recentRebootNode.seconds),
           }
-        : overview !== undefined
-          ? null
-          : { value: "3", unit: "小时前", fullText: "3小时前", name: "Tokyo-01" };
+        : null;
       return (
         <div key="uptime" data-metric="uptime" {...cardProps}>
           <div className="mao-stat-head">
@@ -379,7 +385,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
             </div>
           </div>
           <div className="mao-stat-value">
-            {onlinePct.toFixed(1)} <span className="mao-stat-unit">%</span>
+            {onlinePct === null ? "—" : <>{onlinePct.toFixed(1)} <span className="mao-stat-unit">%</span></>}
           </div>
           <div className="mao-stat-footer">
             <span
@@ -398,7 +404,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
               <StatMetricIcon metric="bandwidth" icon={Activity} />
-              <span className="mao-stat-label">实时带宽</span>
+              <span className="mao-stat-label">实时带宽{observedScope}</span>
             </div>
           </div>
           <div className="mao-stat-value">
@@ -421,7 +427,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
               <StatMetricIcon metric="swap" icon={Database} />
-              <span className="mao-stat-label">虚拟内存</span>
+              <span className="mao-stat-label">虚拟内存{observedScope}</span>
             </div>
           </div>
           <div className="mao-stat-value">
@@ -436,7 +442,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
           <div className="mao-stat-footer">
             <span
               className="mao-stat-caption"
-              title={totalSwapTotal > 0 ? `已用: ${formatBytes(totalSwapUsed)} / 总量: ${formatBytes(totalSwapTotal)}` : "全网节点未分配 Swap"}
+              title={totalSwapTotal > 0 ? `已用: ${formatBytes(totalSwapUsed)} / 总量: ${formatBytes(totalSwapTotal)}` : "已确认在线节点未分配 Swap"}
             >
               {totalSwapTotal > 0 ? `共 ${formatBytes(totalSwapTotal)} · ${swapPct.toFixed(1)}%` : "Swap 未激活"}
             </span>
@@ -450,7 +456,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
               <StatMetricIcon metric="process" icon={Terminal} />
-              <span className="mao-stat-label">活跃进程</span>
+              <span className="mao-stat-label">活跃进程{observedScope}</span>
             </div>
           </div>
           <div className="mao-stat-value">
@@ -458,7 +464,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
           </div>
           <div className="mao-stat-footer">
             <span className="mao-stat-caption">
-              全网运行中的系统进程总和
+              已确认在线节点的进程总和
             </span>
           </div>
         </div>

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Link } from "react-router-dom";
+import { FleetNodeLink as Link } from "@/hooks/useFleetNavigation";
 import { ChevronRight } from "lucide-react";
 import { findResourcePeaks, type ResourceSample } from "@/utils/resourcePeaks";
 

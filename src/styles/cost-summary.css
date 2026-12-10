@@ -757,3 +757,26 @@
     animation: none;
   }
 }
+
+.assets-privacy-toggle {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 6px;
+  border-radius: 10px;
+  padding: 0 10px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.assets-privacy-toggle:hover {
+  background: var(--hover-bg);
+  color: var(--text-primary);
+}
+.assets-privacy-notice {
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--surface-a);
+  padding: 14px 16px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}

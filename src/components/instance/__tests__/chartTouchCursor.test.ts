@@ -3,15 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 import type uPlot from "uplot";
 import { buildChartTooltipHooks } from "../chartShared";
 
-/**
- * uPlot 只绑鼠标事件，触屏上辅助线拖不动。这里验证 touch 事件确实被翻成了 setCursor。
- * jsdom 没有 TouchEvent 构造器，用带 touches 的普通 Event 冒充即可 —— 处理器只读
- * `touches[0].clientX/clientY`。
- */
-function touchEvent(type: string, clientX: number, clientY: number) {
+// jsdom lacks a native TouchList. Supply only the fields consumed by the actual uPlot hooks.
+function touchEvent(type: string, x: number, y: number, fingers = 1) {
+  const points = Array.from({ length: fingers }, (_, identifier) => ({
+    clientX: x + identifier, clientY: y, identifier,
+  }));
   const event = new Event(type, { bubbles: true, cancelable: true });
-  Object.defineProperty(event, "touches", {
-    value: [{ clientX, clientY }],
+  Object.defineProperties(event, {
+    touches: { value: type === "touchend" || type === "touchcancel" ? [] : points },
+    changedTouches: { value: points },
   });
   return event;
 }
@@ -37,35 +37,66 @@ function hooks() {
 }
 
 describe("触屏拖动辅助线", () => {
-  it("把 touchstart / touchmove 翻成 setCursor 的画布内坐标", () => {
-    const setCursor = vi.fn();
-    const u = fakePlot(setCursor);
-    hooks().onInit(u);
-
-    u.over.dispatchEvent(touchEvent("touchstart", 100, 180));
-    expect(setCursor).toHaveBeenLastCalledWith({ left: 60, top: 80 });
-
-    u.over.dispatchEvent(touchEvent("touchmove", 260, 150));
-    expect(setCursor).toHaveBeenLastCalledWith({ left: 220, top: 50 });
-  });
-
-  it("手指划出画布时把游标夹在边界上，而不是给出负数", () => {
-    const setCursor = vi.fn();
-    const u = fakePlot(setCursor);
-    hooks().onInit(u);
-
-    u.over.dispatchEvent(touchEvent("touchmove", -50, 900));
-    expect(setCursor).toHaveBeenLastCalledWith({ left: 0, top: 200 });
-  });
-
-  it("销毁后不再响应触摸", () => {
+  function setup() {
     const setCursor = vi.fn();
     const u = fakePlot(setCursor);
     const chartHooks = hooks();
     chartHooks.onInit(u);
-    chartHooks.onDestroy(u);
+    const touch = (type: string, x: number, y: number, fingers = 1) => {
+      const event = touchEvent(type, x, y, fingers);
+      u.over.dispatchEvent(event);
+      return event;
+    };
+    return { setCursor, touch, destroy: () => chartHooks.onDestroy(u) };
+  }
 
-    u.over.dispatchEvent(touchEvent("touchmove", 100, 180));
+  it("点按（含轻微手抖）抬手后保留所选读数，不阻止原生点击", () => {
+    const { touch, setCursor } = setup();
+    touch("touchstart", 100, 180);
+    expect(touch("touchmove", 103, 178).defaultPrevented).toBe(false);
+    expect(setCursor).not.toHaveBeenCalled();
+    expect(touch("touchend", 103, 178).defaultPrevented).toBe(false);
+    expect(setCursor).toHaveBeenCalledExactlyOnceWith({ left: 63, top: 78 });
+  });
+
+  it("只拦横拖；即使划出画布，也夹在边界", () => {
+    const { touch, setCursor } = setup();
+    touch("touchstart", 100, 180);
+    expect(touch("touchmove", 260, 150).defaultPrevented).toBe(true);
+    expect(setCursor).toHaveBeenLastCalledWith({ left: 220, top: 50 });
+    expect(touch("touchmove", -50, 900).defaultPrevented).toBe(true);
+    expect(setCursor).toHaveBeenLastCalledWith({ left: 0, top: 200 });
+    touch("touchend", -50, 900);
+    expect(setCursor).toHaveBeenCalledTimes(2);
+  });
+
+  it("纵滑一旦判定就交给原生滚页；斜向尾部不抢回，下一次点按仍然有效", () => {
+    const { touch, setCursor } = setup();
+    touch("touchstart", 100, 180);
+    for (const [x, y] of [[100, 179], [103, 120], [290, 125]]) {
+      expect(touch("touchmove", x, y).defaultPrevented).toBe(false);
+    }
+    touch("touchend", 290, 125);
+    expect(setCursor).not.toHaveBeenCalled();
+    touch("touchstart", 100, 180);
+    touch("touchend", 100, 180);
+    expect(setCursor).toHaveBeenCalledExactlyOnceWith({ left: 60, top: 80 });
+  });
+
+  it("双指缩放、取消手势、销毁后都不触发选点", () => {
+    const { touch, setCursor, destroy } = setup();
+    touch("touchstart", 100, 180);
+    touch("touchstart", 100, 180, 2);
+    expect(touch("touchmove", 270, 190, 2).defaultPrevented).toBe(false);
+    expect(touch("touchmove", 260, 180).defaultPrevented).toBe(false);
+    touch("touchend", 260, 180);
+    touch("touchstart", 100, 180);
+    touch("touchcancel", 100, 180);
+    touch("touchend", 100, 180);
+    touch("touchstart", 100, 180);
+    destroy();
+    touch("touchmove", 260, 180);
+    touch("touchend", 100, 180);
     expect(setCursor).not.toHaveBeenCalled();
   });
 });

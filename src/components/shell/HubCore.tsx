@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useNodeOnlineSummaries } from "@/hooks/useNode";
+import { useNodeOnlineSummaries, useNodeStoreStatus } from "@/hooks/useNode";
 import { useVisibleNodes } from "@/hooks/useVisibleNodes";
 import { coreStatusLabel, countNodeStatuses } from "@/utils/nodeStatus";
 
@@ -13,23 +13,25 @@ const TICK_ANGLES = Array.from({ length: 120 }, (_, i) => i * 3);
  */
 export function HubCore() {
   const nodes = useVisibleNodes();
+  const storeStatus = useNodeStoreStatus();
+  const incomplete = storeStatus.partial || storeStatus.nodeInfoError;
   const summaries = useNodeOnlineSummaries();
   const counts = useMemo(() => {
     const onlineByUuid = new Map(summaries.map((node) => [node.uuid, node.online]));
     return countNodeStatuses(nodes.map((node) => ({ online: onlineByUuid.get(node.uuid), standby: node.standby })));
   }, [nodes, summaries]);
-  const { online, offline, standby } = counts;
+  const { online, offline, standby, unknown } = counts;
   const total = nodes.length;
   const summary = total === 0
     ? "暂无节点数据"
-    : `在线 ${online} 台，共 ${total} 台，离线 ${offline} 台${standby > 0 ? `，待机 ${standby} 台` : ""}`;
+    : `在线 ${online} 台，共 ${total} 台，离线 ${offline} 台${unknown ? `，待确认 ${unknown} 台` : ""}${standby > 0 ? `，待机 ${standby} 台` : ""}`;
 
   return (
     <div
       className={`hub-core${offline > 0 ? " is-alert" : standby > 0 ? " is-standby" : ""}`}
       data-hub-core
       role="img"
-      aria-label={`服务器星核：${summary}`}
+      aria-label={`服务器星核：${summary}${incomplete ? "，数据不完整" : ""}`}
     >
       <div className="hub-core__sweep" />
       <svg className="hub-core__svg" viewBox="-200 -200 400 400" aria-hidden="true">
@@ -71,7 +73,7 @@ export function HubCore() {
           {total === 0 ? "--" : online}
           <small>/{total === 0 ? "--" : total}</small>
         </b>
-        <span>{coreStatusLabel(total, counts)}</span>
+        <span>{incomplete && !offline ? "PARTIAL DATA" : coreStatusLabel(total, counts)}</span>
       </div>
     </div>
   );

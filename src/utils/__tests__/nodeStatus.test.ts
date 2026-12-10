@@ -49,6 +49,8 @@ describe("countNodeStatuses", () => {
   it("keeps nodes without data out of every alarm", () => {
     const counts = countNodeStatuses([{ online: true }, { online: null }]);
     expect(counts).toEqual({ online: 1, offline: 0, standby: 0, unknown: 1 });
+    expect(coreStatusLabel(2, counts)).toBe("1 UNKNOWN");
+    expect(coreStatusLabel(1, countNodeStatuses([{ online: null }]))).toBe("1 UNKNOWN");
     expect(coreStatusLabel(0, { online: 0, offline: 0, standby: 0, unknown: 0 })).toBe("SYNCING");
   });
 });

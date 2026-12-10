@@ -58,6 +58,7 @@ export function nodeStatusSinkRank(status: NodeStatus): 0 | 1 | 2 {
 export function coreStatusLabel(total: number, counts: NodeStatusCounts): string {
   if (total === 0) return "SYNCING";
   if (counts.offline > 0) return `${counts.offline} OFFLINE`;
+  if (counts.unknown > 0) return `${counts.unknown} UNKNOWN`;
   if (counts.standby > 0) return `${counts.standby} STANDBY`;
   return "ALL ONLINE";
 }

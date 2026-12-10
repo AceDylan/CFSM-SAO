@@ -225,6 +225,13 @@ describe("toNodeMetrics", () => {
     expect(toNodeMetrics(stale, NOW).online).toBe(false);
   });
 
+  it("does not let an old explicit online flag or missing timestamp masquerade as current", () => {
+    expect(isServerOnline(server({ is_online: true, last_updated: NOW - 90 * 60_000 }), NOW)).toBeNull();
+    expect(isServerOnline(server({ timestamp: 0, last_updated: 0 }), NOW)).toBeNull();
+    const wasDown = server({ is_online: false, last_updated: NOW - 6 * 60_000 });
+    expect(isServerOnline(mergeServerPatch(wasDown, { cpu: 5 }, NOW), NOW)).toBe(true);
+  });
+
   it("reuses the previous ping object when nothing changed, to avoid re-renders", () => {
     const previous = toNodeMetrics(server(), NOW);
     const next = toNodeMetrics(server(), NOW, previous);

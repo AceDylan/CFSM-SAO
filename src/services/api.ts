@@ -160,6 +160,7 @@ export async function saveThemeOptions(
     ThemeOptionsSaveSchema,
     options,
   );
+  if (!result.success) throw new Error(result.message || "站点未确认保存，改动已保留");
   // 后端回的是它实际存下的那份；万一没回（空对象）就按提交的算。
   const saved = Object.keys(result.theme_options).length > 0 ? result.theme_options : themeOptions;
   recentThemeOptionsWrite = { at: Date.now(), themeOptions: saved };
@@ -170,7 +171,9 @@ export async function saveThemeOptions(
  * 站点配置的展示模型。CF-Server-Monitor 没有站点简介字段，描述留空。
  */
 export async function getPublic(options?: RequestOptions): Promise<PublicConfig> {
-  const config = await getSiteConfig(options);
+  const config = options?.fresh
+    ? await cfsmGet("/api/config", SiteConfigSchema, options)
+    : await getSiteConfig(options);
   return {
     sitename: config.site_title,
     description: "",
@@ -184,7 +187,7 @@ export async function getPublic(options?: RequestOptions): Promise<PublicConfig>
     customHead: config.custom_head,
     customBody: config.custom_body,
     // 站点级的主题设置（本机覆盖叠在它上面）。刚保存过就先信自己写进去的，见 THEME_OPTIONS_WRITE_TRUST_MS。
-    theme_settings: resolveThemeOptions(config.theme_options),
+    theme_settings: options?.fresh ? config.theme_options : resolveThemeOptions(config.theme_options),
     latencyWindow: config.latency_window,
     frontendWsTimeoutMinutes: config.frontend_ws_timeout_minutes,
     preferredAppearance: resolvePreferredAppearance(config.preferred_theme),

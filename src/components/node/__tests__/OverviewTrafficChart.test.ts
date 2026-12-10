@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { appendTrafficPoint, getTrafficChartThemeStyles } from "../OverviewTrafficChart";
+import { appendTrafficPoint, getTrafficChartThemeStyles, trafficTimeRatio, trafficSegments } from "../OverviewTrafficChart";
 
 describe("OverviewTrafficChart history", () => {
   it("keeps only the real samples it was given, oldest first, capped at the window", () => {
@@ -12,6 +12,16 @@ describe("OverviewTrafficChart history", () => {
     expect(history).toHaveLength(16);
     expect(history[0]).toEqual({ time: 5, rate: 5 });
     expect(history.at(-1)).toEqual({ time: 20, rate: 20 });
+  });
+
+  it("puts the peak at its real time and does not bridge a prolonged sampling gap", () => {
+    const points = [{ time: 0, rate: 0 }, { time: 60_000, rate: 100 }, { time: 540_000, rate: 0 }];
+    expect(trafficTimeRatio(points, 1)).toBeCloseTo(1/9);
+    expect(trafficSegments(points)).toEqual([[0, 1], [2]]);
+    appendTrafficPoint(points, { time: 540_000, rate: 1 });
+    appendTrafficPoint(points, { time: 3, rate: 99 });
+    expect(points).toHaveLength(3);
+    expect(points.at(-1)?.rate).toBe(1);
   });
 
   it("does not fabricate startup history", () => {

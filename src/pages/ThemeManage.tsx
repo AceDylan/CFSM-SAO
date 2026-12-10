@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ComponentPropsWithoutRef,
+  type SetStateAction,
 } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -63,9 +64,9 @@ import { useCarrierNames, usePublicConfig } from "@/hooks/usePublicConfig";
 import { useHourlyClock } from "@/hooks/useClock";
 import { THEME_REPO_URL, THEME_VERSION } from "@/utils/themeInfo";
 import { usePreferences } from "@/hooks/usePreferences";
-import { useAllPingLineOverrides } from "@/hooks/usePingOverview";
 import {
   cancelSiteThemeSync,
+  retrySiteThemeSync,
   hasUnsyncedLocalChanges,
   useCanSyncSiteTheme,
   useSiteThemeOptions,
@@ -75,7 +76,6 @@ import {
 import { useLocalThemeSettings } from "@/hooks/useThemeSettings";
 import { getNodes } from "@/services/api";
 import { carrierPingTasks } from "@/services/cfsm/mappers";
-import { clearPingLineOverrides } from "@/services/pingLineOverrideStore";
 import {
   getLocalThemeSettings,
   resetLocalThemeSettings,
@@ -598,10 +598,6 @@ function pickManagedThemeSettings(settings: ResolvedThemeSettings) {
   };
 }
 
-function managedSettingsSignature(settings: ThemeSettings & Record<string, unknown>) {
-  return JSON.stringify(pickManagedThemeSettings(normalizeThemeSettings(settings)));
-}
-
 type ManagedThemeSettings = ReturnType<typeof pickManagedThemeSettings>;
 
 type ThemeDraft = Omit<
@@ -631,6 +627,33 @@ function draftFromSettings(settings: ResolvedThemeSettings): ThemeDraft {
     hiddenNodesText: hiddenNodes.join("\n"),
     costIgnoredText: costIgnoredNodes.join("\n"),
   };
+}
+
+// The editor and the dashboard must start from the same effective configuration.
+// Rebase untouched fields when a site refresh or local save changes that baseline,
+// while preserving the exact text of fields the user is still editing.
+function changedFields<T extends object>(base: T, next: T): Partial<T> {
+  const changes: Partial<T> = {};
+  for (const key of Object.keys(next) as Array<keyof T>) {
+    if (!Object.is(base[key], next[key]) && JSON.stringify(base[key]) !== JSON.stringify(next[key])) {
+      changes[key] = next[key];
+    }
+  }
+  return changes;
+}
+
+function useRebasedDraft(source: ThemeDraft) {
+  const [state, setState] = useState(() => ({ base: source, value: source }));
+  if (state.base !== source) {
+    setState({ base: source, value: { ...source, ...changedFields(state.base, state.value) } });
+  }
+  const setDraft = useCallback((next: SetStateAction<ThemeDraft>) => {
+    setState((prev) => {
+      const value = typeof next === "function" ? next(prev.value) : next;
+      return value === prev.value ? prev : { ...prev, value };
+    });
+  }, []);
+  return [state.value, setDraft] as const;
 }
 
 type BooleanDraftKey = {
@@ -1136,20 +1159,20 @@ function SiteSyncIndicator({
   const [icon, text] = invalid
     ? [
         <CloudOff key="off" size={14} />,
-        toSite ? "有设置填得不对，暂未同步" : "有设置填得不对，暂未保存",
+        toSite ? "部分设置尚未同步" : "部分设置尚未保存",
       ]
+    : phase === "error"
+      ? [<CloudAlert key="error" size={14} />, "未同步，改动已留在本机"]
     : !toSite
       ? [
           <Sparkles key="local" size={14} />,
           savedLocally ? "已保存到本机" : "改动会自动保存到本机",
         ]
       : phase === "saving" || phase === "pending" || waiting
-        ? [<Cloud key="syncing" size={14} className="is-spinning" />, "正在同步到后端…"]
+        ? [<Cloud key="syncing" size={14} className="is-spinning" />, "正在同步到全站…"]
         : phase === "synced"
-          ? [<Cloud key="synced" size={14} />, "已同步到后端"]
-          : phase === "error"
-            ? [<CloudAlert key="error" size={14} />, "同步失败，正在重试…"]
-            : [<Cloud key="idle" size={14} />, "改动会自动同步到后端"];
+          ? [<Cloud key="synced" size={14} />, "已同步到全站"]
+          : [<Cloud key="idle" size={14} />, "改动会自动同步到全站"];
 
   return (
     <span
@@ -1159,7 +1182,8 @@ function SiteSyncIndicator({
       )}
     >
       {icon}
-      <span>{text}</span>
+      <span role="status">{text}</span>
+      {phase === "error" && toSite && <button type="button" className="underline" onClick={retrySiteThemeSync}>重试</button>}
     </span>
   );
 }
@@ -1174,14 +1198,22 @@ export function ThemeManage() {
     refetch: refetchConfig,
   } = usePublicConfig();
   const carrierNames = useCarrierNames();
-  const [draft, setDraft] = useState<ThemeDraft>(() =>
-    draftFromSettings(DEFAULT_THEME_SETTINGS),
+  const localThemeSettings = useLocalThemeSettings();
+  const sourceThemeSettings = useMemo(
+    () => normalizeThemeSettings(withPreferredAppearance(config?.preferredAppearance, {
+      ...config?.theme_settings,
+      ...localThemeSettings,
+    })),
+    [config?.preferredAppearance, config?.theme_settings, localThemeSettings],
   );
+  const sourceDraft = useMemo(() => draftFromSettings(sourceThemeSettings), [sourceThemeSettings]);
+  const [draft, setDraft] = useRebasedDraft(sourceDraft);
   const [expandedTaskId, setExpandedTaskId] = useState<number | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("tab");
   const normalizedTab = tabParam === "ping" ? "card" : tabParam;
   const activeTab: ThemeTabId = isThemeTabId(normalizedTab) ? normalizedTab : DEFAULT_THEME_TAB;
+  const [invalidTarget, setInvalidTarget] = useState<"rate" | "lines" | null>(null);
   const [nodeSearch, setNodeSearch] = useState("");
   const [premiumSearch, setPremiumSearch] = useState("");
   const [savedLocally, setSavedLocally] = useState(false);
@@ -1205,25 +1237,22 @@ export function ThemeManage() {
 
   const canSaveToSite = useCanSyncSiteTheme();
   const siteSync = useSiteThemeSyncStatus();
-  const editVersionRef = useRef(0);
 
   const patch = useCallback(
     <K extends keyof ThemeDraft>(key: K, value: ThemeDraft[K]) => {
-      editVersionRef.current += 1;
       setDraft((prev) => (Object.is(prev[key], value) ? prev : { ...prev, [key]: value }));
     },
-    [],
+    [setDraft],
   );
 
   const patchBindings = useCallback(
     (updater: (prev: HomepagePingTaskBindings) => HomepagePingTaskBindings) => {
-      editVersionRef.current += 1;
       setDraft((prev) => ({
         ...prev,
         homepagePingBindings: updater(prev.homepagePingBindings),
       }));
     },
-    [],
+    [setDraft],
   );
 
   useEffect(() => {
@@ -1285,6 +1314,12 @@ export function ThemeManage() {
     [setSearchParams],
   );
 
+  useEffect(() => {
+    if (!invalidTarget || activeTab !== (invalidTarget === "rate" ? "cost" : "card")) return;
+    document.getElementById(invalidTarget === "rate" ? "theme-rate-url" : "theme-add-ping-line")?.focus();
+    setInvalidTarget(null);
+  }, [activeTab, invalidTarget]);
+
   const toggleTaskExpanded = useCallback((taskId: number) => {
     setExpandedTaskId((current) => (current === taskId ? null : taskId));
     setNodeSearch("");
@@ -1293,7 +1328,6 @@ export function ThemeManage() {
 
   const patchPingLatencyThreshold = useCallback(
     (key: keyof PingLatencyThresholds, val: number) => {
-      editVersionRef.current += 1;
       setDraft((prev) => ({
         ...prev,
         pingLatencyThresholds: {
@@ -1302,12 +1336,11 @@ export function ThemeManage() {
         },
       }));
     },
-    [],
+    [setDraft],
   );
 
   const patchPingLatencyColor = useCallback(
     (key: keyof PingLatencyColors, val: string) => {
-      editVersionRef.current += 1;
       setDraft((prev) => ({
         ...prev,
         pingLatencyColors: {
@@ -1316,21 +1349,19 @@ export function ThemeManage() {
         },
       }));
     },
-    [],
+    [setDraft],
   );
 
   const resetPingLatency = useCallback(() => {
-      editVersionRef.current += 1;
     setDraft((prev) => ({
       ...prev,
       pingLatencyThresholds: { ...DEFAULT_PING_LATENCY_THRESHOLDS },
       pingLatencyColors: { ...DEFAULT_PING_LATENCY_COLORS },
     }));
-  }, []);
+  }, [setDraft]);
 
   const patchPingLossThreshold = useCallback(
     (key: keyof PingLossThresholds, val: number) => {
-      editVersionRef.current += 1;
       setDraft((prev) => ({
         ...prev,
         pingLossThresholds: {
@@ -1339,12 +1370,11 @@ export function ThemeManage() {
         },
       }));
     },
-    [],
+    [setDraft],
   );
 
   const patchPingLossColor = useCallback(
     (key: keyof PingLossColors, val: string) => {
-      editVersionRef.current += 1;
       setDraft((prev) => ({
         ...prev,
         pingLossColors: {
@@ -1353,21 +1383,19 @@ export function ThemeManage() {
         },
       }));
     },
-    [],
+    [setDraft],
   );
 
   const resetPingLoss = useCallback(() => {
-      editVersionRef.current += 1;
     setDraft((prev) => ({
       ...prev,
       pingLossThresholds: { ...DEFAULT_PING_LOSS_THRESHOLDS },
       pingLossColors: { ...DEFAULT_PING_LOSS_COLORS },
     }));
-  }, []);
+  }, [setDraft]);
 
   const patchTrafficSpectrumColor = useCallback(
     (key: keyof TrafficSpectrumColors, val: string) => {
-      editVersionRef.current += 1;
       setDraft((prev) => ({
         ...prev,
         trafficSpectrumColors: {
@@ -1376,26 +1404,24 @@ export function ThemeManage() {
         },
       }));
     },
-    [],
+    [setDraft],
   );
 
   const applyStatusBarPreset = useCallback((preset: StatusBarPreset) => {
-    editVersionRef.current += 1;
     setDraft((prev) => ({
       ...prev,
       trafficSpectrumColors: { ...preset.colors },
       pingLatencyColors: { ...preset.latencyColors },
       pingLossColors: { ...preset.lossColors },
     }));
-  }, []);
+  }, [setDraft]);
 
   const resetTrafficSpectrum = useCallback(() => {
-      editVersionRef.current += 1;
     setDraft((prev) => ({
       ...prev,
       trafficSpectrumColors: { ...DEFAULT_TRAFFIC_SPECTRUM_COLORS },
     }));
-  }, []);
+  }, [setDraft]);
 
   const previewTrafficSegmentColors = useMemo(
     () => buildTrafficQuotaSegmentColors(draft.trafficSpectrumColors),
@@ -1404,7 +1430,6 @@ export function ThemeManage() {
 
   const commitMultiPingTaskIds = useCallback(
     (mutate: (prev: number[]) => number[]) => {
-      editVersionRef.current += 1;
       setDraft((prev) => {
         const homepageMultiPingTaskIds = normalizeHomepageMultiPingTaskIds(
           mutate([...prev.homepageMultiPingTaskIds]),
@@ -1415,7 +1440,7 @@ export function ThemeManage() {
           : { ...prev, homepageMultiPingTaskIds };
       });
     },
-    [],
+    [setDraft],
   );
 
   const patchMultiPingTask = useCallback(
@@ -1460,20 +1485,6 @@ export function ThemeManage() {
     staleTime: 30_000,
     retry: false,
   });
-
-  const sourceThemeSettings = useMemo(
-    () => normalizeThemeSettings(config?.theme_settings),
-    [config?.theme_settings],
-  );
-  const sourceSignature = useMemo(
-    () => JSON.stringify(pickManagedThemeSettings(sourceThemeSettings)),
-    [sourceThemeSettings],
-  );
-  const lastSeededSignatureRef = useRef<string | null>(null);
-
-  const seedDrafts = useCallback((next: ResolvedThemeSettings) => {
-    setDraft(draftFromSettings(next));
-  }, []);
 
   const sortedTasks = useMemo(() => sortTasks(pingTasks ?? []), [pingTasks]);
   const sortedTasksRef = useRef(sortedTasks);
@@ -1756,7 +1767,6 @@ export function ThemeManage() {
 
   const patchPremiumPaid = useCallback(
     (uuid: string, rawValue: string) => {
-      editVersionRef.current += 1;
       setDraft((prev) => {
         const next = { ...prev.costPremiums };
         if (rawValue.trim() === "") {
@@ -1783,12 +1793,11 @@ export function ThemeManage() {
         return { ...prev, costPremiums: next };
       });
     },
-    [premiumBasisAt],
+    [premiumBasisAt, setDraft],
   );
 
   const patchPremiumAcquiredAt = useCallback(
     (uuid: string, rawValue: string) => {
-      editVersionRef.current += 1;
       setDraft((prev) => {
         const current = prev.costPremiums[uuid];
         if (!current) return prev;
@@ -1805,7 +1814,7 @@ export function ThemeManage() {
         return { ...prev, costPremiums: next };
       });
     },
-    [premiumBasisAt],
+    [premiumBasisAt, setDraft],
   );
 
   const draftHiddenNodes = useMemo(
@@ -1819,7 +1828,6 @@ export function ThemeManage() {
     !isHomepageMultiPingConfigured(draft.homepageMultiPingTaskIds);
 
   const setRatingLabelDraft = useCallback((key: OverviewRatingKind, value: string) => {
-    editVersionRef.current += 1;
     setDraft((prev) => ({
       ...prev,
       ratingLabels: {
@@ -1827,7 +1835,7 @@ export function ThemeManage() {
         [key]: value,
       },
     }));
-  }, []);
+  }, [setDraft]);
 
   const draftThemeSettings = useMemo<ThemeSettings>(() => {
     const { ratingLabels, hiddenNodesText, costIgnoredText, ...rest } = draft;
@@ -1843,25 +1851,26 @@ export function ThemeManage() {
     };
   }, [draft]);
 
-  const draftSignature = useMemo(
-    () => managedSettingsSignature(draftThemeSettings as ThemeSettings & Record<string, unknown>),
-    [draftThemeSettings],
-  );
-  const costRateApiUrlDirty =
-    draft.costRateApiUrl.trim() !== sourceThemeSettings.costRateApiUrl;
-  const isDirty = draftSignature !== sourceSignature || costRateApiUrlDirty;
+  const validChanges = useMemo(() => {
+    const delta = changedFields(
+      pickManagedThemeSettings(sourceThemeSettings),
+      pickManagedThemeSettings(normalizeThemeSettings({ ...draftThemeSettings })),
+    );
+    // Keep an incomplete field in this form. It must neither replace its last
+    // valid value nor stop a change on another tab from being persisted.
+    if (draftCostRateApiUrlInvalid) delete delta.costRateApiUrl;
+    if (draftMultiPingInvalid) {
+      delete delta.enableHomepageMultiPing;
+      delete delta.homepageMultiPingTaskIds;
+    }
+    return delta;
+  }, [sourceThemeSettings, draftThemeSettings, draftCostRateApiUrlInvalid, draftMultiPingInvalid]);
+  const hasValidChanges = Object.keys(validChanges).length > 0;
+  const isDirty = hasValidChanges || draftCostRateApiUrlInvalid || draftMultiPingInvalid;
 
   useEffect(() => {
     if (isDirty) setMessage(null);
   }, [isDirty]);
-
-  useEffect(() => {
-    if (!config) return;
-    if (lastSeededSignatureRef.current === sourceSignature) return;
-    if (lastSeededSignatureRef.current !== null && isDirty) return;
-    lastSeededSignatureRef.current = sourceSignature;
-    seedDrafts(sourceThemeSettings);
-  }, [config, isDirty, sourceSignature, sourceThemeSettings, seedDrafts]);
 
   const assignedNodeCount = useMemo(
     () =>
@@ -1877,36 +1886,23 @@ export function ThemeManage() {
     [draft.homepagePingBindings],
   );
 
-  const localThemeSettings = useLocalThemeSettings();
-  const allLineOverrides = useAllPingLineOverrides();
-  const localLineOverrideCount = Object.keys(allLineOverrides).length;
 
   const autoSaveRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     autoSaveRef.current = null;
-    if (!config || editVersionRef.current === 0) return;
-    if (draftSignature === sourceSignature) return;
-    if (draftCostRateApiUrlInvalid || draftMultiPingInvalid) return;
+    if (!config || !hasValidChanges) return;
     const save = () => {
       autoSaveRef.current = null;
-      lastSeededSignatureRef.current = draftSignature;
-      saveLocalThemeSettings({ ...getLocalThemeSettings(), ...draftThemeSettings });
+      saveLocalThemeSettings({ ...getLocalThemeSettings(), ...validChanges });
       setSavedLocally(true);
     };
     autoSaveRef.current = save;
     const timer = window.setTimeout(save, THEME_AUTO_SAVE_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [
-    config,
-    draftCostRateApiUrlInvalid,
-    draftMultiPingInvalid,
-    draftSignature,
-    draftThemeSettings,
-    sourceSignature,
-  ]);
+  }, [config, hasValidChanges, validChanges]);
   useEffect(() => () => autoSaveRef.current?.(), []);
 
-  const { snapshot: siteDefaults } = useSiteThemeOptions(draftThemeSettings);
+  const { snapshot: siteDefaults } = useSiteThemeOptions(validChanges);
 
   const siteDefaultsJson = useMemo(
     () => JSON.stringify(siteDefaults, null, 2),
@@ -1928,19 +1924,17 @@ export function ThemeManage() {
   const handleRestoreSiteDefaults = () => {
     cancelSiteThemeSync();
     resetLocalThemeSettings();
-    clearPingLineOverrides();
-    seedDrafts(
-      normalizeThemeSettings(
-        withPreferredAppearance(config?.preferredAppearance, config?.theme_settings ?? {}),
-      ),
-    );
+    autoSaveRef.current = null;
+    setDraft(draftFromSettings(normalizeThemeSettings(
+      withPreferredAppearance(config?.preferredAppearance, config?.theme_settings ?? {}),
+    )));
     setMessage("已丢弃本机设置，改用后端当前的配置");
     setError(null);
   };
 
-  const draftAwaitingAutoSave = draftSignature !== sourceSignature;
+  const draftAwaitingAutoSave = hasValidChanges;
   const siteHasUnsyncedChanges = hasUnsyncedLocalChanges({
-    hasLocalChanges: Object.keys(localThemeSettings).length > 0 || localLineOverrideCount > 0,
+    hasLocalChanges: Object.keys(localThemeSettings).length > 0,
     phase: siteSync.phase,
     waiting: draftAwaitingAutoSave,
   });
@@ -2050,6 +2044,22 @@ export function ThemeManage() {
           />
         </div>
       </header>
+
+      {(draftCostRateApiUrlInvalid || draftMultiPingInvalid) && (
+        <div role="status" className="flex flex-wrap items-center gap-2 text-[13px]">
+          <span>以下项目未保存，其他有效改动仍会自动保存：</span>
+          {draftCostRateApiUrlInvalid && (
+            <button type="button" className="theme-manage-button" onClick={() => { setInvalidTarget("rate"); openTab("cost"); }}>
+              资产 → 汇率接口
+            </button>
+          )}
+          {draftMultiPingInvalid && (
+            <button type="button" className="theme-manage-button" onClick={() => { setInvalidTarget("lines"); openTab("card"); }}>
+              服务器 → 至少选择一条展示线路
+            </button>
+          )}
+        </div>
+      )}
 
       {(message || error || adminError) && (
         <div className="flex flex-col gap-3">
@@ -3312,6 +3322,7 @@ export function ThemeManage() {
                         {draft.homepageMultiPingTaskIds.length < multiPingSlotLimit && (
                           <button
                             type="button"
+                            id="theme-add-ping-line"
                             onClick={addMultiPingTask}
                             className="theme-manage-button is-compact"
                           >
@@ -3901,6 +3912,8 @@ export function ThemeManage() {
                       </div>
 
                       <input
+                        id="theme-rate-url"
+                        aria-label="汇率接口"
                         value={draft.costRateApiUrl}
                         onChange={(event) => patch("costRateApiUrl", event.target.value)}
                         placeholder={DEFAULT_THEME_SETTINGS.costRateApiUrl}
@@ -3909,7 +3922,7 @@ export function ThemeManage() {
                       />
                       <span className="setting-hint text-pretty">
                         {draftCostRateApiUrlInvalid
-                          ? "请输入 http(s) 链接，保存后将回退默认接口"
+                          ? "此项未保存。请输入有效的 http(s) 链接，或清空以使用默认接口。"
                           : "点击上方预设一键切换，亦可直接输入自定义链接。"}
                       </span>
                     </div>

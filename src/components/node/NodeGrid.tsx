@@ -8,10 +8,14 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { useFleetListControl, useOpenFleetNode, useRestoreFleetPosition } from "@/hooks/useFleetNavigation";
+import { faultNodes, hasInlineAssetEntry } from "@/utils/fleetDrilldown";
 import { Flag } from "@/components/ui/Flag";
 import { AssetEntry, OverviewStatCard } from "./OverviewStatCard";
 import { DomainWatchCard } from "./DomainWatchCard";
 import { ResourcePeaks } from "./ResourcePeaks";
+import { observedCapacity } from "@/utils/observedCapacity";
+import { NodeSyncNotice } from "@/components/shell/NodeSyncNotice";
 import { HubCore } from "@/components/shell/HubCore";
 import { DraggableCostBall } from "@/components/node/DraggableCostBall";
 import { ClusterHeatmap } from "./ClusterHeatmap";
@@ -89,6 +93,9 @@ type IdleCapableWindow = Window & {
 interface HomeOverview {
   totalNodes: number;
   onlineNodes: number;
+  unknownNodes: number;
+  sourceIncomplete: boolean;
+  bandwidthSampleAt: number;
   /** 故障离线（不含待机）；三态口径见 utils/nodeStatus。 */
   offlineNodes: number;
   /** 待机：允许关机的节点关着，不算故障、不拉低在线率。 */
@@ -131,6 +138,8 @@ function getTimeGreetingInfo(
   offlineNodes: number,
   renewalCount: number,
   standbyNodes = 0,
+  unknownNodes = 0,
+  sourceIncomplete = false,
 ): { greeting: string; subtitle: string } {
   const hour = new Date().getHours();
   let greeting = "早上好";
@@ -142,7 +151,7 @@ function getTimeGreetingInfo(
 
   // 1. 存在离线异常时，精准贴合实际情况告警提示
   if (totalNodes > 0 && offlineNodes > 0) {
-    if (onlineNodes === 0) {
+    if (offlineNodes === totalNodes && !sourceIncomplete) {
       return {
         greeting,
         subtitle: "您的服务器已全部离线，请及时排查网络与连接状态。",
@@ -152,6 +161,10 @@ function getTimeGreetingInfo(
       greeting,
       subtitle: `检测到 ${offlineNodes} 台服务器处于离线状态，请及时排查处理。`,
     };
+  }
+
+  if (sourceIncomplete || unknownNodes > 0) {
+    return { greeting, subtitle: "部分监控数据尚未确认，以下为当前可见的节点。" };
   }
 
   // 2. 暂未连接服务器
@@ -224,6 +237,7 @@ function HomeOverviewCards({
   dense,
   username,
   loggedIn,
+  onShowFaults,
   visibleNodes,
   nameByUuid,
   clusterOverviewMode = "classic",
@@ -247,6 +261,7 @@ function HomeOverviewCards({
   renewalNodes: RenewalReminderSource[];
   username: string;
   loggedIn: boolean;
+  onShowFaults: () => void;
   visibleNodes: HomeNodeSummary[];
   nameByUuid: Map<string, string>;
   clusterOverviewMode?: ClusterOverviewMode;
@@ -260,6 +275,8 @@ function HomeOverviewCards({
 }) {
   const queryClient = useQueryClient();
   const deck = isHubEmbed();
+  const openNodeDetail = useOpenFleetNode();
+  const StatusPill = overview.offlineNodes > 0 ? "button" : "span";
   const [isEditingName, setIsEditingName] = useState(false);
   const [tempName, setTempName] = useState("");
   const handleStartEdit = () => {
@@ -281,12 +298,12 @@ function HomeOverviewCards({
   };
 
   // 在线率只看「该在线」的节点：待机节点有意关着，不拉低在线率。
-  const expectedOnline = overview.totalNodes - overview.standbyNodes;
+  const expectedOnline = overview.totalNodes - overview.standbyNodes - overview.unknownNodes;
   const onlinePct = expectedOnline > 0 ? (overview.onlineNodes / expectedOnline) * 100 : 0;
   const { isPriceVisible } = usePriceVisibility();
 
   const bandwidthRating =
-    showOverviewRatings && showBandwidthRating
+    showOverviewRatings && showBandwidthRating && overview.bandwidthSampleAt > 0
       ? getOverviewRating({
         kind: "bandwidth",
         value: overview.netUp + overview.netDown,
@@ -294,7 +311,7 @@ function HomeOverviewCards({
       })
       : null;
 
-  const isAllHealthy = overview.offlineNodes === 0 && overview.totalNodes > 0;
+  const isAllHealthy = overview.offlineNodes === 0 && overview.unknownNodes === 0 && !overview.sourceIncomplete && overview.totalNodes > 0;
   const renewalReminders = getRenewalReminders(renewalNodes, Date.now(), {
     requireOnlineForExpired: true,
   });
@@ -305,6 +322,8 @@ function HomeOverviewCards({
     overview.offlineNodes,
     renewalCount,
     overview.standbyNodes,
+    overview.unknownNodes,
+    overview.sourceIncomplete,
   );
 
   const activeCardIds = useMemo(() => {
@@ -430,12 +449,19 @@ function HomeOverviewCards({
             </div>
             <div className="flex items-center gap-2 flex-wrap justify-end">
 
-              <span className={`mao-status-pill ${isAllHealthy ? "is-healthy" : "is-warning"}`}>
+              <StatusPill
+                {...(overview.offlineNodes > 0 ? {
+                  type: "button" as const, onClick: onShowFaults,
+                  "aria-label": `查看 ${overview.offlineNodes} 台故障离线节点`,
+                  "aria-controls": "fleet-node-list",
+                } : {})}
+                className={`mao-status-pill ${isAllHealthy ? "is-healthy" : "is-warning"}`}>
                 <span className="mao-status-dot" />
                 {isAllHealthy
                   ? overview.standbyNodes > 0 ? `状态健康 · 待机 ${overview.standbyNodes}` : "状态健康"
-                  : overview.totalNodes === 0 ? "未连接" : `存在离线 (${overview.offlineNodes})`}
-              </span>
+                  : overview.offlineNodes > 0 ? `存在离线 (${overview.offlineNodes})` : overview.sourceIncomplete || overview.unknownNodes > 0 ? "数据待确认" : "未连接"}
+                {overview.offlineNodes > 0 && <span aria-hidden="true">›</span>}
+              </StatusPill>
               {bandwidthRating && (
                 <span
                   className="overview-card-rating is-bandwidth-badge"
@@ -460,7 +486,7 @@ function HomeOverviewCards({
                 <div className="mao-progress-section">
                   <div className="mao-progress-section-header">
                     <div className="flex items-baseline gap-1.5">
-                      <span className="mao-progress-big-num">{onlinePct.toFixed(0)}%</span>
+                      <span className="mao-progress-big-num">{expectedOnline > 0 ? `${onlinePct.toFixed(0)}%` : "—"}</span>
                       <span className="mao-progress-unit-label">在线率</span>
                     </div>
                     <div className="flex items-center gap-3">
@@ -542,6 +568,7 @@ function HomeOverviewCards({
               <OverviewTrafficChart
                 netUp={overview.netUp}
                 netDown={overview.netDown}
+                sampleAt={overview.bandwidthSampleAt}
               />
             </>
           ) : (
@@ -549,6 +576,7 @@ function HomeOverviewCards({
             <div className="mao-cluster-body-wrap">
               <div className="mao-cluster-pane">
                 <ClusterHeatmap
+                  openNodeDetail={openNodeDetail}
                   nodes={visibleNodes}
                   nameByUuid={nameByUuid}
                   onlinePct={onlinePct}
@@ -913,7 +941,8 @@ export function NodeGrid() {
   const nodes = useHomeNodeSummaries();
   const nodeOnlineSummaries = useNodeOnlineSummaries();
   const allMeta = useAllNodeMeta();
-  const { hydrated: storeHydrated, nodeInfoError } = useNodeStoreStatus();
+  const storeStatus = useNodeStoreStatus();
+  const { hydrated: storeHydrated, nodeInfoError, partial } = storeStatus;
   const { data: me } = useAuth();
   const { data: publicConfig } = usePublicConfig();
   const siteName = publicConfig?.sitename?.trim() || "节点概览";
@@ -924,9 +953,17 @@ export function NodeGrid() {
   const sortEnabled = themeSettings.isReady && themeSettings.enableHomeSort;
   const sortField = sortEnabled ? sort.field : themeSettings.homeSortField;
   const sortDirection = sortEnabled ? sort.direction : themeSettings.homeSortDirection;
-  const [selectedGroup, setSelectedGroup] = useState(HOME_ALL_GROUP);
-  const [selectedRegion, setSelectedRegion] = useState(HOME_ALL_REGION);
+  const [selectedGroup, setSelectedGroup] = useFleetListControl("group", HOME_ALL_GROUP);
+  const [selectedRegion, setSelectedRegion] = useFleetListControl("region", HOME_ALL_REGION);
+  const [faultsOnly, setFaultsOnly] = useFleetListControl("faults", false);
+  const listRef = useRef<HTMLElement>(null);
   useHomepagePingOverview(mode);
+
+  const showFaultList = () => {
+    setFaultsOnly(true);
+    listRef.current?.focus({ preventScroll: true });
+    listRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
+  };
 
   // 首帧优先让问候语昵称流光与方格热力矩阵独占主线程渲染，下一帧再挂载数十张服务器卡片，消除开屏掉帧
   const [cardsReady, setCardsReady] = useState(false);
@@ -936,6 +973,8 @@ export function NodeGrid() {
     });
     return () => cancelAnimationFrame(raf);
   }, []);
+
+  useRestoreFleetPosition(cardsReady && themeSettings.isReady && storeHydrated);
 
   // 摘要不含名称，先从完整 meta 解析主题隐藏列表，再统一过滤各类数据。
   const hiddenUuids = useHiddenNodeUuids();
@@ -973,15 +1012,14 @@ export function NodeGrid() {
     let onlineNodes = 0;
     let offlineNodes = 0;
     let standbyNodes = 0;
+    let unknownNodes = 0;
+    let bandwidthSampleAt = 0;
     let trafficUp = 0;
     let trafficDown = 0;
     let netUp = 0;
     let netDown = 0;
     let totalCpu = 0;
-    let totalRamUsed = 0;
-    let totalRamTotal = 0;
-    let totalDiskUsed = 0;
-    let totalDiskTotal = 0;
+    const { totalRamUsed, totalRamTotal, totalDiskUsed, totalDiskTotal } = observedCapacity(visibleNodes);
     let totalTcpConn = 0;
     let totalUdpConn = 0;
     let totalSwapUsed = 0;
@@ -993,25 +1031,20 @@ export function NodeGrid() {
       const status = nodeStatusOf(node);
       if (status === "online") {
         onlineNodes += 1;
+        bandwidthSampleAt = Math.max(bandwidthSampleAt, node.bandwidthSampleAt ?? 0);
         totalCpu += node.cpuPct || 0;
-        totalRamUsed += node.ramUsed || 0;
-        totalDiskUsed += node.diskUsed || 0;
         totalTcpConn += node.tcpConn || 0;
         totalUdpConn += node.udpConn || 0;
         if (metrics) {
           totalSwapUsed += metrics.swapUsed || 0;
+          totalSwapTotal += metrics.swapTotal || 0;
           totalProcesses += metrics.process || 0;
         }
       } else if (status === "offline") {
         offlineNodes += 1;
       } else if (status === "standby") {
         standbyNodes += 1;
-      }
-      totalRamTotal += node.ramTotal || 0;
-      totalDiskTotal += node.diskTotal || 0;
-      if (metrics) {
-        totalSwapTotal += metrics.swapTotal || 0;
-      }
+      } else unknownNodes += 1;
       trafficUp += node.trafficUp;
       trafficDown += node.trafficDown;
       netUp += node.netUp;
@@ -1050,6 +1083,7 @@ export function NodeGrid() {
 
     return {
       totalNodes: visibleNodes.length,
+      unknownNodes, sourceIncomplete: partial || nodeInfoError, bandwidthSampleAt,
       onlineNodes,
       offlineNodes,
       standbyNodes,
@@ -1074,7 +1108,7 @@ export function NodeGrid() {
       totalProcesses,
       totalCores,
     };
-  }, [visibleNodes, visibleMeta]);
+  }, [visibleNodes, visibleMeta, partial, nodeInfoError]);
   const showHomeOverview = themeSettings.isReady && themeSettings.showHomeOverview;
   const hasNodes = visibleMeta.length > 0;
   const loggedIn = Boolean(me?.logged_in);
@@ -1083,7 +1117,8 @@ export function NodeGrid() {
   // 资产总值卡片默认保持开启（展示与访客保密统一由 showPriceForGuests 控制）
   const showAssetCard = showHomeOverview && hasNodes;
   const showCostDetailButton =
-    showAssetCard && themeSettings.isReady && themeSettings.showCostSummary && canAccessAssets;
+    showAssetCard && themeSettings.isReady && themeSettings.showCostSummary && canAccessAssets &&
+    hasInlineAssetEntry(isHubEmbed(), normalizeOverviewCards(themeSettings.overviewCards));
   const showCostFloatingButton =
     themeSettings.isReady &&
     themeSettings.showCostSummaryFloatingButton &&
@@ -1163,10 +1198,10 @@ export function NodeGrid() {
   );
   const filteredNodes = useMemo(
     () =>
-      selectedRegion === HOME_ALL_REGION
+      faultsOnly ? faultNodes(visibleNodes) : selectedRegion === HOME_ALL_REGION
         ? groupFilteredNodes
         : groupFilteredNodes.filter((node) => getDisplayRegionCode(node.region) === selectedRegion),
-    [groupFilteredNodes, selectedRegion],
+    [faultsOnly, visibleNodes, groupFilteredNodes, selectedRegion],
   );
   // 排序在分组筛选之后。离线永远沉底(写死,见 homeSort);实时网速走防抖(键平滑+滞回+5s 重排)。
   const orderedNodes = useHomeNodeOrder({
@@ -1178,33 +1213,33 @@ export function NodeGrid() {
   });
 
   useEffect(() => {
-    if (selectedGroup !== HOME_ALL_GROUP && !groupOptions.includes(selectedGroup)) {
+    if (storeHydrated && selectedGroup !== HOME_ALL_GROUP && !groupOptions.includes(selectedGroup)) {
       setSelectedGroup(HOME_ALL_GROUP);
     }
-  }, [groupOptions, selectedGroup]);
+  }, [storeHydrated, groupOptions, selectedGroup, setSelectedGroup]);
 
   // 选中的地区在当前分组里不存在了(切换分组/节点变化)就回到全部。
   useEffect(() => {
     if (
-      selectedRegion !== HOME_ALL_REGION &&
+      storeHydrated && selectedRegion !== HOME_ALL_REGION &&
       !regionOptions.some((option) => option.code === selectedRegion)
     ) {
       setSelectedRegion(HOME_ALL_REGION);
     }
-  }, [regionOptions, selectedRegion]);
+  }, [storeHydrated, regionOptions, selectedRegion, setSelectedRegion]);
 
   // 地区栏被配置关闭(热更新)时,清掉可能残留的地区筛选,否则会留下一个不可见的过滤条件。
   useEffect(() => {
-    if (!themeSettings.showRegionBar && selectedRegion !== HOME_ALL_REGION) {
+    if (themeSettings.isReady && !themeSettings.showRegionBar && selectedRegion !== HOME_ALL_REGION) {
       setSelectedRegion(HOME_ALL_REGION);
     }
-  }, [themeSettings.showRegionBar, selectedRegion]);
+  }, [themeSettings.isReady, themeSettings.showRegionBar, selectedRegion, setSelectedRegion]);
 
   useEffect(() => {
-    if (!themeSettings.showGroupTabs && selectedGroup !== HOME_ALL_GROUP) {
+    if (themeSettings.isReady && !themeSettings.showGroupTabs && selectedGroup !== HOME_ALL_GROUP) {
       setSelectedGroup(HOME_ALL_GROUP);
     }
-  }, [themeSettings.showGroupTabs, selectedGroup]);
+  }, [themeSettings.isReady, themeSettings.showGroupTabs, selectedGroup, setSelectedGroup]);
 
   // 卡片列表只随 UUID 集合/顺序变化；卡片内部各自订阅实时数据。
   const uuidsKey = useMemo(
@@ -1268,15 +1303,7 @@ export function NodeGrid() {
 
   if (!themeSettings.isReady || !storeHydrated) {
     if (!nodeInfoError) return null;
-    return (
-      <div
-        className="flex h-[40vh] flex-col items-center justify-center gap-2 text-(--text-tertiary)"
-        aria-live="polite"
-      >
-        <span className="text-[14px]">节点数据暂时无法加载</span>
-        <span className="text-[12px]">正在等待后端自动重试</span>
-      </div>
-    );
+    return <NodeSyncNotice status={storeStatus} />;
   }
 
   // 资产页悬浮入口 + 首页概览卡在「空节点」与正常两个分支里完全一致，提取一次复用。
@@ -1284,6 +1311,7 @@ export function NodeGrid() {
     <>
       {showCostFloatingButton && <DraggableCostBall />}
       <HomeBrand siteName={siteName} />
+      <NodeSyncNotice status={storeStatus} unknown={overview.unknownNodes} />
       {!showHomeOverview && isHubEmbed() && <HubCore />}
       {showHomeOverview && (
         <HomeOverviewCards
@@ -1303,6 +1331,7 @@ export function NodeGrid() {
               : "Guest"
           }
           loggedIn={Boolean(me?.logged_in)}
+          onShowFaults={showFaultList}
           visibleNodes={visibleNodes}
           nameByUuid={nameByUuid}
           clusterOverviewMode={themeSettings.clusterOverviewMode}
@@ -1323,8 +1352,8 @@ export function NodeGrid() {
       <>
         {homeHeader}
         <div className="flex h-[40vh] flex-col items-center justify-center gap-2 text-(--text-tertiary)">
-          <span className="text-[15px]">尚未连接到任何节点</span>
-          <span className="text-[12px]">等待后端推送或前往管理后台添加</span>
+          <span className="text-[15px]">{partial ? "已响应的站点暂无可见节点" : "尚未连接到任何节点"}</span>
+          <span className="text-[12px]">{partial ? "其他站点仍待确认" : "等待后端推送或前往管理后台添加"}</span>
         </div>
       </>
     );
@@ -1334,6 +1363,7 @@ export function NodeGrid() {
     <>
       {homeHeader}
       <section
+        ref={listRef} id="fleet-node-list" tabIndex={-1} style={{ scrollMarginTop: "4rem" }}
         className="mao-cluster-card"
         aria-label="服务器集群与监控列表"
         data-palette={themeSettings.matrixColorTheme || "default"}
@@ -1359,7 +1389,16 @@ export function NodeGrid() {
             </div>
           </div>
         )}
-        {((!showHomeOverview && showHomeSort) || showGroupTabs) && (
+        {faultsOnly && (
+          <div className="flex flex-wrap items-center gap-3 mb-3">
+            <span role="status">{filteredNodes.length ? `故障离线：${filteredNodes.length} 台（不含待机）` : "当前没有故障离线节点"}</span>
+            <button type="button" className="control-button px-3 py-1" onClick={() => {
+              setFaultsOnly(false);
+              listRef.current?.focus({ preventScroll: true });
+            }}>退出故障筛选</button>
+          </div>
+        )}
+        {!faultsOnly && ((!showHomeOverview && showHomeSort) || showGroupTabs) && (
           <div className={controlsWrapClassName} style={controlsStyle}>
             {showGroupTabs && (
               <GroupTabs
@@ -1371,7 +1410,7 @@ export function NodeGrid() {
             {!showHomeOverview && showHomeSort && <HomeSortControl state={sort} />}
           </div>
         )}
-        {showRegionBar && (
+        {!faultsOnly && showRegionBar && (
           <RegionTabs
             regions={regionOptions}
             selectedRegion={selectedRegion}

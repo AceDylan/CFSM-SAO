@@ -427,6 +427,8 @@ export interface NodeInfo {
 /** 节点实时指标。所有容量字段为字节，速率为字节/秒。 */
 export interface NodeMetrics {
   online: boolean | null;
+  /** Last known state, only used as historical context while current observation is unknown. */
+  lastKnownOnline?: boolean;
   cpuPct: number;
   ramUsed: number;
   ramTotal: number;

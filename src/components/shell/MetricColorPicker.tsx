@@ -61,7 +61,7 @@ export function MetricColorPicker({ hidden = false }: { hidden?: boolean }) {
       hidden={hidden}
     >
       <div className="metric-color-picker-head">
-        <span>配色自定义</span>
+        <span>配色自定义 · {canSync ? "全站自动保存" : "仅本机"}</span>
         <button
           type="button"
           className="metric-color-reset-all"

@@ -1,7 +1,9 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams, useSearchParams, Link } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
+import { FleetBackLink } from "@/hooks/useFleetNavigation";
 import { ChevronLeft } from "lucide-react";
 import "uplot/dist/uPlot.min.css";
+import { NodeSyncNotice } from "@/components/shell/NodeSyncNotice";
 import { InstanceDetails } from "@/components/instance/InstanceDetails";
 import { PingChart } from "@/components/instance/PingChart";
 import { LoadChart } from "@/components/instance/LoadChart";
@@ -120,19 +122,18 @@ export function Instance() {
   if (!uuid) return null;
 
   if (!meta) {
-    const message = storeStatus.hydrated
+    const canConfirmMissing = storeStatus.hydrated && !storeStatus.partial && !storeStatus.nodeInfoError;
+    const message = canConfirmMissing
       ? "找不到这个实例，它可能已被删除或链接无效。"
-      : storeStatus.nodeInfoError
-        ? "节点列表加载失败，系统正在自动重试。"
-        : null;
+      : null;
     return (
       <div className="flex flex-col gap-5 py-2">
-        <Link to="/" className="instance-page-back">
+        <FleetBackLink className="instance-page-back">
           <ChevronLeft size={14} />
           返回
-        </Link>
+        </FleetBackLink>
         <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-center">
-          {message ? (
+          {storeStatus.partial || storeStatus.nodeInfoError ? <NodeSyncNotice status={storeStatus} missing /> : message ? (
             <>
               <div className="text-[15px] font-semibold text-(--text-primary)">
                 {storeStatus.hydrated ? "实例不存在" : "暂时无法加载实例"}
@@ -149,13 +150,12 @@ export function Instance() {
 
   return (
     <div className="flex flex-col gap-5 py-2">
-      <Link
-        to="/"
+      <FleetBackLink
         className="instance-page-back"
       >
         <ChevronLeft size={14} />
         返回
-      </Link>
+      </FleetBackLink>
       {/* 直达某张卡片时由 LoadChart 自己滚过去，这里不再把图表控制条拉进视口，免得两边抢。 */}
       <InstanceDetails uuid={uuid} onNodeReady={focus ? undefined : alignCharts} />
       <div ref={chartControlsRef} className="instance-chart-controls">

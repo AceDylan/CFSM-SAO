@@ -41,21 +41,22 @@ export function Home() {
   const windowView = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("view") : null;
   const isThemeManageView = searchParams.get("view") === "theme-manage" || windowView === "theme-manage";
 
-  // 若用户直接在浏览器 URL (而非 hash) 传入了 ?view=theme-manage，自动将其同步入 hash 路由
+  // Migrate the two legacy outer routing keys once. Leave embed/mock and other
+  // outer query parameters in place, and don't copy those into the hash.
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const windowParams = new URLSearchParams(window.location.search);
-      if (windowParams.get("view") === "theme-manage" && searchParams.get("view") !== "theme-manage") {
-        const next = new URLSearchParams(searchParams);
-        windowParams.forEach((val, key) => {
-          next.set(key, val);
-        });
-        setSearchParams(next, { replace: true });
-      }
-    }
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("view") !== "theme-manage") return;
+    const next = new URLSearchParams(searchParams);
+    next.set("view", "theme-manage");
+    const tab = url.searchParams.get("tab");
+    if (tab && !next.has("tab")) next.set("tab", tab);
+    url.searchParams.delete("view");
+    url.searchParams.delete("tab");
+    window.history.replaceState(window.history.state, "", url);
+    setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
 
-  // 主题设置只写本机浏览器，不需要登录态；管理后台入口另行跳转 /admin#/admin。
+  // The management backend is a separate route; this is the theme editor.
   if (isThemeManageView) {
     return (
       <Suspense

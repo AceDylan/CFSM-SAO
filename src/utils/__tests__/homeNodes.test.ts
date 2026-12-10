@@ -13,6 +13,7 @@ function node(partial: Partial<HomeNodeSummary> & Pick<HomeNodeSummary, "uuid">)
     region: "",
     online: true,
     standby: false,
+    bandwidthSampleAt: 0,
     trafficDown: 0,
     trafficUp: 0,
     netDown: 0,

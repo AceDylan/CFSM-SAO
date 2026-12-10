@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { FleetNodeLink as Link } from "@/hooks/useFleetNavigation";
 import {
   ArrowDown,
   ArrowUp,
@@ -12,6 +12,8 @@ import {
   Unplug,
 } from "lucide-react";
 import { clsx } from "clsx";
+import { NodeStatusBadge } from "./NodeStatusBadge";
+import type { NodeStatus } from "@/utils/nodeStatus";
 import { Flag } from "@/components/ui/Flag";
 import { OsLogo } from "@/components/ui/OsLogo";
 import { IpStackBadges } from "./IpStackBadges";
@@ -40,9 +42,11 @@ type MiniTag = { label: string; color: string };
 function MiniHeader({
   node,
   osName,
+  status,
 }: {
   node: MiniNode;
   osName: string;
+  status: NodeStatus;
 }) {
   const detailLabels = nodeDetailLinkLabels(node.name, osName);
   const detailHref = `/server/${encodeURIComponent(node.uuid)}`;
@@ -52,6 +56,7 @@ function MiniHeader({
       <Link to={detailHref} className="mini-node-title" title={node.name}>
         {node.name}
       </Link>
+      <NodeStatusBadge status={status} />
       <Link
         to={detailHref}
         className="mini-node-os"
@@ -450,14 +455,16 @@ export const MiniNodeCard = memo(function MiniNodeCard({
     pingError,
     isOffline,
     isStandby,
+    status,
     osName,
   } = model;
 
   return (
-    <article className={clsx("mini-node-card", isOffline && "is-offline", isStandby && "is-standby")}>
+    <article id={`node-card-${uuid}`} className={clsx("mini-node-card", isOffline && "is-offline", isStandby && "is-standby")}>
       <MiniHeader
         node={node}
         osName={osName}
+        status={status}
       />
       <MiniChips
         tags={footerTags}

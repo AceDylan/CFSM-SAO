@@ -76,6 +76,17 @@
   border-color: var(--border-strong);
 }
 
+.node-state-badge {
+  flex: 0 0 auto;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--tag-gray-bg);
+  color: var(--tag-gray-fg);
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
 .server-card-content {
   display: flex;
   flex-direction: column;

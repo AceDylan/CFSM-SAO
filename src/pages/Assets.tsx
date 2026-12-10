@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import type { CSSProperties } from "react";
+import { FleetNodeLink, useFleetListControl, useRestoreFleetPosition } from "@/hooks/useFleetNavigation";
 import { Link, Navigate } from "react-router-dom";
-import { CalendarClock, ChevronDown, ChevronLeft, ChevronUp, RefreshCw } from "lucide-react";
+import { CalendarClock, ChevronDown, ChevronLeft, ChevronUp, Eye, EyeOff, RefreshCw } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Flag } from "@/components/ui/Flag";
 import { Spinner } from "@/components/ui/Spinner";
@@ -9,6 +10,7 @@ import { useThemeSettings } from "@/hooks/useThemeSettings";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useHourlyClock } from "@/hooks/useClock";
 import { useVisibleNodes } from "@/hooks/useVisibleNodes";
+import { usePriceVisibility } from "@/hooks/usePriceVisibility";
 import { useAuth } from "@/hooks/useAuth";
 import {
   calculateCostSummary,
@@ -24,6 +26,10 @@ import {
 } from "@/utils/renewalReminder";
 
 type AssetDetail = ReturnType<typeof calculateCostSummary>["details"][number];
+type AssetRow = Pick<AssetDetail, "uuid" | "name" | "region" | "weight" | "expiredAt"> & {
+  money: AssetDetail | null;
+};
+
 type AssetsSortField =
   | "weight"
   | "price"
@@ -60,16 +66,20 @@ const MOBILE_SORT_OPTIONS: Array<{ field: AssetsSortField; label: string }> = [
 
 const ASSETS_MOBILE_QUERY = "(max-width: 720px)";
 
-function sortValue(detail: AssetDetail, field: AssetsSortField): number {
+function isNonmonetaryField(field: AssetsSortField) {
+  return field === "weight" || field === "expiry";
+}
+
+function sortValue(detail: AssetRow, field: AssetsSortField): number {
   switch (field) {
     case "price":
-      return detail.priceCny;
+      return detail.money?.priceCny ?? 0;
     case "remaining":
-      return detail.remainingCny;
+      return detail.money?.remainingCny ?? 0;
     case "premium":
-      return detail.premiumCny;
+      return detail.money?.premiumCny ?? 0;
     case "premiumMonthly":
-      return detail.premiumMonthlyCny;
+      return detail.money?.premiumMonthlyCny ?? 0;
     case "expiry": {
       const days = getExpireDaysRemaining(detail.expiredAt);
       return days == null ? Number.POSITIVE_INFINITY : days;
@@ -118,11 +128,20 @@ function HeroMoney({ value }: { value: number | null }) {
 }
 
 export function Assets() {
-  const [sortField, setSortField] = useState<AssetsSortField>("weight");
-  const [sortDirection, setSortDirection] = useState<AssetsSortDirection>("asc");
+  const [sortField, setSortField] = useFleetListControl<AssetsSortField>("sort", "weight");
+  const [sortDirection, setSortDirection] = useFleetListControl<AssetsSortDirection>("direction", "asc");
   const isMobileLayout = useMediaQuery(ASSETS_MOBILE_QUERY);
   const now = useHourlyClock();
   const themeSettings = useThemeSettings();
+  const { isPriceVisible, canToggle, togglePriceVisibility } = usePriceVisibility();
+  const { data: me, isPending: authPending } = useAuth();
+  const loggedIn = Boolean(me?.logged_in);
+  const hasAssetEntry = themeSettings.showCostSummary || themeSettings.showCostSummaryFloatingButton;
+  const canOpenAssets = hasAssetEntry && (loggedIn || themeSettings.showPriceForGuests);
+  // 录屏时连价格排序也暂时收起，避免从先后顺序看出费用高低。
+  const needsSafeSort = !isPriceVisible && !isNonmonetaryField(sortField);
+  const activeField = needsSafeSort ? "weight" : sortField;
+  const activeDirection = needsSafeSort ? "asc" : sortDirection;
   const forceRateRefresh = useRef(false);
   const nodes = useVisibleNodes();
   // 资产详情页是风险核对入口：这里始终按真实到期数据展示，不读取首页的关闭/稍后偏好。
@@ -140,12 +159,12 @@ export function Assets() {
     },
     initialData: () => readCachedExchangeRates(themeSettings.costRateApiUrl, true) ?? undefined,
     staleTime: 60 * 60 * 1000,
-    enabled: themeSettings.isReady && nodes.length > 0,
+    enabled: themeSettings.isReady && canOpenAssets && isPriceVisible && nodes.length > 0,
     retry: 1,
   });
   const summary = useMemo(
     () =>
-      rateQuery.data
+      isPriceVisible && canOpenAssets && rateQuery.data
         ? calculateCostSummary(
             nodes,
             themeSettings.costIgnoredNodes,
@@ -154,23 +173,32 @@ export function Assets() {
             now,
           )
         : null,
-    [nodes, now, themeSettings.costIgnoredNodes, themeSettings.costPremiums, rateQuery.data],
+    [
+      isPriceVisible, canOpenAssets, nodes, now, themeSettings.costIgnoredNodes,
+      themeSettings.costPremiums, rateQuery.data,
+    ],
   );
   const detailRows = useMemo(() => {
-    const direction = sortDirection === "asc" ? 1 : -1;
-    // 排序键先算好,避免比较器里 O(n log n) 次重复解析到期日。
-    const rows = (summary?.details ?? []).map((detail) => ({
-      detail,
-      key: sortValue(detail, sortField),
-    }));
-    rows.sort((a, b) => {
-      if (a.detail.counted !== b.detail.counted) return a.detail.counted ? -1 : 1;
+    const direction = activeDirection === "asc" ? 1 : -1;
+    // 隐藏时直接用节点元数据，不等汇率，也不按金额或是否免费分组。
+    const rows: AssetRow[] = isPriceVisible
+      ? (summary?.details ?? []).map((detail) => ({ ...detail, money: detail }))
+      : nodes.map((node) => ({
+          uuid: node.uuid, name: node.name || node.uuid, region: node.region,
+          weight: node.weight, expiredAt: node.expired_at, money: null,
+        }));
+    const keyed = rows.map((detail) => ({ detail, key: sortValue(detail, activeField) }));
+    keyed.sort((a, b) => {
+      if (a.detail.money?.counted !== b.detail.money?.counted) {
+        return a.detail.money?.counted ? -1 : 1;
+      }
       return (
         (a.key - b.key) * direction || a.detail.name.localeCompare(b.detail.name, "zh-CN")
       );
     });
-    return rows.map(({ detail }) => detail);
-  }, [sortDirection, sortField, summary]);
+    return keyed.map(({ detail }) => detail);
+  }, [activeDirection, activeField, isPriceVisible, nodes, summary]);
+  useRestoreFleetPosition(themeSettings.isReady && canOpenAssets && nodes.length > 0 && (!isPriceVisible || Boolean(summary)));
   const exchangeRateRows = useMemo(() => {
     if (!rateQuery.data?.rates.CNY) return [];
     const rates = rateQuery.data.rates;
@@ -180,18 +208,16 @@ export function Assets() {
   }, [rateQuery.data]);
 
   const handleSort = (field: AssetsSortField) => {
-    if (field === sortField) {
-      setSortDirection((value) => (value === "asc" ? "desc" : "asc"));
+    if (field === activeField) {
+      setSortField(activeField);
+      setSortDirection(activeDirection === "asc" ? "desc" : "asc");
     } else {
       setSortField(field);
       setSortDirection(NATURAL_DIRECTION[field]);
     }
   };
 
-  const { data: me } = useAuth();
-  const loggedIn = Boolean(me?.logged_in);
-
-  if (!themeSettings.isReady) {
+  if (!themeSettings.isReady || (hasAssetEntry && !themeSettings.showPriceForGuests && authPending)) {
     return (
       <div className="flex h-[60vh] items-center justify-center">
         <Spinner size={24} />
@@ -200,10 +226,7 @@ export function Assets() {
   }
 
   // 两个入口都关闭或对访客隐藏资产时，未登录访客直连 URL 回首页。
-  if (
-    (!themeSettings.showCostSummary && !themeSettings.showCostSummaryFloatingButton) ||
-    (!loggedIn && !themeSettings.showPriceForGuests)
-  ) {
+  if (!canOpenAssets) {
     return <Navigate to="/" replace />;
   }
 
@@ -248,8 +271,10 @@ export function Assets() {
       : []),
   ];
 
+  const availableColumns = TABLE_COLUMNS.filter(({ field }) => isPriceVisible || isNonmonetaryField(field));
+  const availableSortOptions = MOBILE_SORT_OPTIONS.filter(({ field }) => isPriceVisible || isNonmonetaryField(field));
   const directionIcon =
-    sortDirection === "asc" ? <ChevronUp size={12} /> : <ChevronDown size={12} />;
+    activeDirection === "asc" ? <ChevronUp size={12} /> : <ChevronDown size={12} />;
 
   return (
     <div className="assets-page flex flex-col gap-4 py-2">
@@ -258,20 +283,30 @@ export function Assets() {
           <ChevronLeft size={14} />
           返回
         </Link>
-        <button
-          type="button"
-          className={`cost-summary-action${rateQuery.isFetching ? " is-spinning" : ""}`}
-          onClick={() => {
-            forceRateRefresh.current = true;
-            void rateQuery.refetch();
-          }}
-          disabled={rateQuery.isFetching}
-          aria-busy={rateQuery.isFetching}
-          aria-label="刷新汇率与统计"
-          title="刷新"
-        >
-          <RefreshCw size={16} />
-        </button>
+        <div className="flex items-center gap-2">
+          {canToggle && (
+            <button type="button" className="assets-privacy-toggle" onClick={togglePriceVisibility}>
+              {isPriceVisible ? <EyeOff size={15} aria-hidden /> : <Eye size={15} aria-hidden />}
+              {isPriceVisible ? "在此标签页隐藏金额" : "在此标签页显示金额"}
+            </button>
+          )}
+          {isPriceVisible && (
+            <button
+              type="button"
+              className={`cost-summary-action${rateQuery.isFetching ? " is-spinning" : ""}`}
+              onClick={() => {
+                forceRateRefresh.current = true;
+                void rateQuery.refetch();
+              }}
+              disabled={rateQuery.isFetching}
+              aria-busy={rateQuery.isFetching}
+              aria-label="刷新汇率与统计"
+              title="刷新"
+            >
+              <RefreshCw size={16} />
+            </button>
+          )}
+        </div>
       </div>
 
       {nodes.length === 0 ? (
@@ -281,25 +316,31 @@ export function Assets() {
         </div>
       ) : (
         <>
-          <section className="assets-hero" aria-label="资产汇总">
-            <span className="assets-hero-mark" aria-hidden>
-              ¥
-            </span>
-            <div className="assets-hero-main">
-              <span className="assets-eyebrow" title="按各节点账单价格折算的剩余价值，不含收购溢价">
-                剩余价值
+          {!isPriceVisible ? (
+            <p className="assets-privacy-notice">
+              金额已临时隐藏，仍可查看节点与到期提醒。
+            </p>
+          ) : (
+            <section className="assets-hero" aria-label="资产汇总">
+              <span className="assets-hero-mark" aria-hidden>
+                ¥
               </span>
-              <HeroMoney value={summary ? summary.remainingCny : null} />
-            </div>
-            <dl className="assets-ledger">
-              {ledgerRows.map((row) => (
-                <div className="assets-ledger-row" key={row.label} title={row.title}>
-                  <dt>{row.label}</dt>
-                  <dd style={row.tone ? { color: row.tone } : undefined}>{row.value}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
+              <div className="assets-hero-main">
+                <span className="assets-eyebrow" title="按各节点账单价格折算的剩余价值，不含收购溢价">
+                  剩余价值
+                </span>
+                <HeroMoney value={summary ? summary.remainingCny : null} />
+              </div>
+              <dl className="assets-ledger">
+                {ledgerRows.map((row) => (
+                  <div className="assets-ledger-row" key={row.label} title={row.title}>
+                    <dt>{row.label}</dt>
+                    <dd style={row.tone ? { color: row.tone } : undefined}>{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
 
           <div className="assets-section-head">
             <span className="assets-eyebrow">明细</span>
@@ -312,14 +353,14 @@ export function Assets() {
             )}
             <div className="assets-mobile-tools">
               <div className="cost-summary-sort-tabs" role="group" aria-label="排序字段">
-                {MOBILE_SORT_OPTIONS.map((option) => (
+                {availableSortOptions.map((option) => (
                   <button
                     key={option.field}
                     type="button"
                     className="cost-summary-sort-tab"
-                    data-active={sortField === option.field}
+                    data-active={activeField === option.field}
                     onClick={() => handleSort(option.field)}
-                    aria-pressed={sortField === option.field}
+                    aria-pressed={activeField === option.field}
                   >
                     {option.label}
                   </button>
@@ -328,29 +369,29 @@ export function Assets() {
               <button
                 type="button"
                 className="cost-summary-action is-direction"
-                onClick={() => setSortDirection((value) => (value === "asc" ? "desc" : "asc"))}
-                aria-label={sortDirection === "asc" ? "切换为倒序" : "切换为正序"}
-                title={sortDirection === "asc" ? "正序" : "倒序"}
+                onClick={() => handleSort(activeField)}
+                aria-label={activeDirection === "asc" ? "切换为倒序" : "切换为正序"}
+                title={activeDirection === "asc" ? "正序" : "倒序"}
               >
-                {sortDirection === "asc" ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                {activeDirection === "asc" ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
               </button>
             </div>
           </div>
 
-          {summary ? (
+          {!isPriceVisible || summary ? (
             <>
               {!isMobileLayout ? (
                 <div className="assets-table-wrap">
                 <table className="assets-table">
                   <thead>
                     <tr>
-                      {TABLE_COLUMNS.map((column) => (
+                      {availableColumns.map((column) => (
                         <th
                           key={column.field}
                           data-numeric={column.numeric || undefined}
                           aria-sort={
-                            sortField === column.field
-                              ? sortDirection === "asc"
+                            activeField === column.field
+                              ? activeDirection === "asc"
                                 ? "ascending"
                                 : "descending"
                               : undefined
@@ -359,10 +400,10 @@ export function Assets() {
                           <button
                             type="button"
                             onClick={() => handleSort(column.field)}
-                            data-active={sortField === column.field}
+                            data-active={activeField === column.field}
                           >
                             {column.label}
-                            {sortField === column.field && directionIcon}
+                            {activeField === column.field && directionIcon}
                           </button>
                         </th>
                       ))}
@@ -380,49 +421,20 @@ export function Assets() {
                       return (
                         <tr
                           key={detail.uuid}
-                          data-counted={detail.counted}
+                          data-counted={detail.money?.counted}
                           data-renewal-tone={renewalTone}
                         >
                         <td>
-                          <Link
+                          <FleetNodeLink
                             to={`/server/${encodeURIComponent(detail.uuid)}`}
                             className="assets-node-link"
                             title={detail.name}
                           >
                             <Flag region={detail.region} size={12} />
                             <span>{detail.name}</span>
-                          </Link>
+                          </FleetNodeLink>
                         </td>
-                        <td data-numeric>
-                          {detail.counted ? (
-                            `${formatCnyMoney(detail.priceCny)}/${formatBillingCycle(detail.billingCycleDays)}`
-                          ) : (
-                            <span className="assets-note-chip">{detail.note}</span>
-                          )}
-                        </td>
-                        <td data-numeric data-strong>
-                          {detail.counted ? formatCnyMoney(detail.remainingCny) : "—"}
-                        </td>
-                        <td data-numeric>
-                          {detail.premiumCny !== 0 ? (
-                            <span style={{ color: premiumTone(detail.premiumCny) }}>
-                              {formatSignedCny(detail.premiumCny)}
-                            </span>
-                          ) : (
-                            "—"
-                          )}
-                        </td>
-                        <td data-numeric>
-                          {detail.premiumCny !== 0 && detail.amortMonths != null ? (
-                            <span
-                              title={`摊销 ${Math.round(detail.amortMonths)} 个月（收购日 → 到期日；无到期按已持有）`}
-                            >
-                              {formatSignedCny(detail.premiumMonthlyCny)}/月
-                            </span>
-                          ) : (
-                            "—"
-                          )}
-                        </td>
+                        {detail.money && <DesktopMoneyCells detail={detail.money} />}
                         <td data-numeric>
                           {reminder ? (
                             <span
@@ -453,50 +465,30 @@ export function Assets() {
                   const renewalLabel = reminder
                     ? assetsRenewalLabel(reminder.daysRemaining)
                     : undefined;
-                  const priceLabel =
-                    detail.note ||
-                    `${formatCnyMoney(detail.priceCny)}/${formatBillingCycle(detail.billingCycleDays)}`;
                   return (
                     <div
                       key={detail.uuid}
                       className="cost-summary-detail-item"
-                      data-counted={detail.counted}
+                      data-counted={detail.money?.counted}
                       data-renewal-tone={renewalTone}
                       title={detail.name}
                     >
                       <div className="cost-summary-detail-head">
-                        <Link
+                        <FleetNodeLink
                           to={`/server/${encodeURIComponent(detail.uuid)}`}
                           className="cost-summary-detail-name"
                         >
                           <Flag region={detail.region} size={12} />
                           <span className="cost-summary-detail-title">{detail.name}</span>
-                        </Link>
-                        <strong title="剩余价值">
-                          {detail.counted ? formatCnyMoney(detail.remainingCny) : "—"}
-                        </strong>
+                        </FleetNodeLink>
+                        {detail.money && (
+                          <strong title="剩余价值">
+                            {detail.money.counted ? formatCnyMoney(detail.money.remainingCny) : "—"}
+                          </strong>
+                        )}
                       </div>
                       <div className="cost-summary-detail-meta">
-                        <span className="cost-summary-price-chip">{priceLabel}</span>
-                        {detail.premiumCny !== 0 && (
-                          <span
-                            className="cost-summary-premium-chip"
-                            style={
-                              { "--cost-premium-color": premiumTone(detail.premiumCny) } as CSSProperties
-                            }
-                            title="收购溢价（正数=多花钱溢价买入，负数=折价买入）"
-                          >
-                            {formatSignedCny(detail.premiumCny)} 溢价
-                          </span>
-                        )}
-                        {detail.premiumCny !== 0 && detail.amortMonths != null && (
-                          <span
-                            className="cost-summary-premium-chip"
-                            title="溢价月摊 = 收购溢价 ÷ 摊销月数（收购日 → 到期日；无到期按已持有）"
-                          >
-                            月摊 {formatSignedCny(detail.premiumMonthlyCny)} · 摊 {Math.round(detail.amortMonths)} 月
-                          </span>
-                        )}
+                        {detail.money && <MobileMoneyMeta detail={detail.money} />}
                         <span
                           className="cost-summary-expire-label"
                           data-tone={renewalTone}
@@ -517,33 +509,102 @@ export function Assets() {
             </div>
           )}
 
-          <details className="cost-summary-rate-details">
-            <summary>
-              <span>汇率</span>
-              <strong>
-                {exchangeRateRows.length > 0
-                  ? exchangeRateRows
-                      .slice(0, 3)
-                      .map((item) => `${item.code} ${formatCnyMoney(item.value)}`)
-                      .join(" · ")
-                  : "暂无汇率"}
-              </strong>
-            </summary>
-            {exchangeRateRows.length > 0 ? (
-              <div className="cost-summary-rate-list" aria-label="汇率">
-                {exchangeRateRows.map((item) => (
-                  <div className="cost-summary-rate-item" key={item.code}>
-                    <span>1 {item.code}</span>
-                    <strong>{formatCnyMoney(item.value)}</strong>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="cost-summary-empty is-compact">暂无可用汇率</div>
-            )}
-          </details>
+          {isPriceVisible && (
+            <details className="cost-summary-rate-details">
+              <summary>
+                <span>汇率</span>
+                <strong>
+                  {exchangeRateRows.length > 0
+                    ? exchangeRateRows
+                        .slice(0, 3)
+                        .map((item) => `${item.code} ${formatCnyMoney(item.value)}`)
+                        .join(" · ")
+                    : "暂无汇率"}
+                </strong>
+              </summary>
+              {exchangeRateRows.length > 0 ? (
+                <div className="cost-summary-rate-list" aria-label="汇率">
+                  {exchangeRateRows.map((item) => (
+                    <div className="cost-summary-rate-item" key={item.code}>
+                      <span>1 {item.code}</span>
+                      <strong>{formatCnyMoney(item.value)}</strong>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="cost-summary-empty is-compact">暂无可用汇率</div>
+              )}
+            </details>
+          )}
         </>
       )}
     </div>
+  );
+}
+
+function DesktopMoneyCells({ detail }: { detail: AssetDetail }) {
+  return (
+    <>
+      <td data-numeric>
+        {detail.counted ? (
+          `${formatCnyMoney(detail.priceCny)}/${formatBillingCycle(detail.billingCycleDays)}`
+        ) : (
+          <span className="assets-note-chip">{detail.note}</span>
+        )}
+      </td>
+      <td data-numeric data-strong>
+        {detail.counted ? formatCnyMoney(detail.remainingCny) : "—"}
+      </td>
+      <td data-numeric>
+        {detail.premiumCny !== 0 ? (
+          <span style={{ color: premiumTone(detail.premiumCny) }}>
+            {formatSignedCny(detail.premiumCny)}
+          </span>
+        ) : (
+          "—"
+        )}
+      </td>
+      <td data-numeric>
+        {detail.premiumCny !== 0 && detail.amortMonths != null ? (
+          <span
+            title={`摊销 ${Math.round(detail.amortMonths)} 个月（收购日 → 到期日；无到期按已持有）`}
+          >
+            {formatSignedCny(detail.premiumMonthlyCny)}/月
+          </span>
+        ) : (
+          "—"
+        )}
+      </td>
+    </>
+  );
+}
+
+function MobileMoneyMeta({ detail }: { detail: AssetDetail }) {
+  const priceLabel =
+    detail.note ||
+    `${formatCnyMoney(detail.priceCny)}/${formatBillingCycle(detail.billingCycleDays)}`;
+  return (
+    <>
+      <span className="cost-summary-price-chip">{priceLabel}</span>
+      {detail.premiumCny !== 0 && (
+        <span
+          className="cost-summary-premium-chip"
+          style={
+            { "--cost-premium-color": premiumTone(detail.premiumCny) } as CSSProperties
+          }
+          title="收购溢价（正数=多花钱溢价买入，负数=折价买入）"
+        >
+          {formatSignedCny(detail.premiumCny)} 溢价
+        </span>
+      )}
+      {detail.premiumCny !== 0 && detail.amortMonths != null && (
+        <span
+          className="cost-summary-premium-chip"
+          title="溢价月摊 = 收购溢价 ÷ 摊销月数（收购日 → 到期日；无到期按已持有）"
+        >
+          月摊 {formatSignedCny(detail.premiumMonthlyCny)} · 摊 {Math.round(detail.amortMonths)} 月
+        </span>
+      )}
+    </>
   );
 }

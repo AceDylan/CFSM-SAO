@@ -6,7 +6,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { useNavigate } from "react-router-dom";
+import { useSwitchFleetNode } from "@/hooks/useFleetNavigation";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useAllNodeMeta, useHomeNodeSummaries } from "@/hooks/useNode";
@@ -19,7 +19,7 @@ export function InstanceSwitcher({ currentUuid }: { currentUuid: string }) {
   const summaries = useHomeNodeSummaries();
   const { hiddenNodes } = useThemeSettings();
   const { data: me } = useAuth();
-  const navigate = useNavigate();
+  const switchNode = useSwitchFleetNode();
   const [open, setOpen] = useState(false);
   const listId = useId();
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -84,7 +84,7 @@ export function InstanceSwitcher({ currentUuid }: { currentUuid: string }) {
   const select = (uuid: string) => {
     triggerRef.current?.focus();
     setOpen(false);
-    if (uuid !== currentUuid) navigate(`/server/${encodeURIComponent(uuid)}`);
+    if (uuid !== currentUuid) switchNode(uuid);
   };
 
   const handleListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {

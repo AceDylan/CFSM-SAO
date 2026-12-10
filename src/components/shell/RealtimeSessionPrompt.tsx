@@ -36,8 +36,16 @@ export function RealtimeSessionPrompt() {
     if (!status.realtimeSessionExpired) setDismissed(false);
   }, [status.realtimeSessionExpired]);
 
-  if (!status.realtimeSessionExpired || dismissed) return null;
+  if (!status.realtimeSessionExpired) return null;
 
+  if (dismissed) return (
+    <section className="realtime-session-prompt is-compact" aria-label="实时连接已暂停">
+      <div role="status"><strong>实时已暂停</strong><small>{status.pausedSampleAt > 0
+        ? `最后样本：${new Date(status.pausedSampleAt).toLocaleString()}` : "暂无已确认样本"}</small></div>
+      <button type="button" className="control-button realtime-session-prompt-button is-primary"
+        onClick={resumeRealtimeSession}>继续接收</button>
+    </section>
+  );
   return (
     <section className="realtime-session-prompt" aria-labelledby={titleId} aria-live="polite">
       <Unplug size={16} strokeWidth={2} className="realtime-session-prompt-icon" aria-hidden />
@@ -53,7 +61,7 @@ export function RealtimeSessionPrompt() {
           className="control-button realtime-session-prompt-button"
           onClick={() => setDismissed(true)}
         >
-          关闭
+          收起提示
         </button>
         <button
           type="button"

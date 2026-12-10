@@ -140,6 +140,8 @@ const EMPTY_STORE_STATUS = {
   failureStreak: 0,
   hydrated: false,
   nodeInfoError: false,
+  partial: false, realtimeConnected: false, realtimeSessionExpired: false,
+  retryState: "idle", pausedSampleAt: 0,
 } as const;
 
 /**

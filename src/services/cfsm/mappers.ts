@@ -296,9 +296,12 @@ export function parsePrice(value: unknown): number | null {
   return num;
 }
 
-export function isServerOnline(server: CfsmServer, now = Date.now()): boolean {
-  if (typeof server.is_online === "boolean") return server.is_online;
+export function isServerOnline(server: CfsmServer, now = Date.now()): boolean | null {
+  // A cached "online" flag does not prove continued reporting. Explicit offline, however,
+  // is a known last state when read from a reachable monitoring source.
+  if (server.is_online === false) return false;
   const lastUpdated = normalizeTimestamp(server.last_updated || server.timestamp);
+  if (!lastUpdated || (server.is_online === true && now - lastUpdated >= ONLINE_THRESHOLD_MS)) return null;
   return lastUpdated > 0 && now - lastUpdated < ONLINE_THRESHOLD_MS;
 }
 
@@ -574,6 +577,12 @@ export function mergeServerPatch(
   }
 
   const ts = normalizeTimestamp(sampleTs ?? patch.ts ?? patch.timestamp ?? 0);
+  if (sampleTs != null && ts > normalizeTimestamp(base.last_updated || base.timestamp)
+      && !("is_online" in patch) && next.is_online !== undefined) {
+    // A new probe report supersedes a previous snapshot's explicit offline/online flag.
+    delete next.is_online;
+    changed = true;
+  }
   if (ts > 0 && toNumber(next.last_updated, 0) !== ts) {
     next.last_updated = ts;
     next.timestamp = ts;

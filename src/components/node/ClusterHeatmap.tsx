@@ -1,4 +1,7 @@
 import { useState, useRef, useMemo, useEffect, useCallback, memo } from "react";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { REDUCED_MOTION_QUERY } from "@/utils/mediaQuery";
+import { focusFleetNode } from "@/utils/fleetDrilldown";
 import { Flag } from "@/components/ui/Flag";
 import { formatByteRateLabel } from "@/utils/format";
 import {
@@ -17,6 +20,7 @@ export const SAO_PIXEL_INDICES = DEFAULT_PATTERN_SET;
 
 interface ClusterHeatmapProps {
   nodes: HomeNodeSummary[];
+  openNodeDetail?: (uuid: string) => void;
   nameByUuid?: Map<string, string>;
   onlinePct: number;
   onlineNodes: number;
@@ -122,6 +126,7 @@ export function resolveNodeThroughputStatus(node: HomeNodeSummary): {
 export const ClusterHeatmap = memo(function ClusterHeatmap({
   nodes,
   nameByUuid,
+  openNodeDetail,
   onlinePct,
   onlineNodes,
   offlineNodes,
@@ -140,15 +145,18 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
     return getPatternPixelSet(customPattern);
   }, [customPattern]);
 
+  const reduceMotion = useMediaQuery(REDUCED_MOTION_QUERY);
+  const playBoot = bootAnimation && !reduceMotion;
+
   // 开屏横扫/数字雨点阵动效状态机
   const [bootPhase, setBootPhase] = useState<"idle" | "scan" | "hold" | "dissolve">(() =>
-    bootAnimation ? "scan" : "idle",
+    playBoot ? "scan" : "idle",
   );
   // scanStep: 当前扫描/动效演进阶段的 step
   const [scanStep, setScanStep] = useState<number>(-1);
 
   useEffect(() => {
-    if (!bootAnimation) {
+    if (!playBoot) {
       setBootPhase("idle");
       return;
     }
@@ -211,7 +219,7 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
       if (holdTimer) clearTimeout(holdTimer);
       if (dissolveTimer) clearTimeout(dissolveTimer);
     };
-  }, [bootAnimation, bootEffect]);
+  }, [playBoot, bootEffect]);
 
   // 统计高吞吐节点数量（速率 >= 5 MB/s）
   const highThroughputCount = useMemo(() => {
@@ -506,14 +514,7 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
   };
 
   const scrollToNodeCard = (uuid: string) => {
-    const el = document.getElementById(`node-card-${uuid}`);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
-      el.classList.add("is-highlight-target");
-      window.setTimeout(() => {
-        el.classList.remove("is-highlight-target");
-      }, 2000);
-    }
+    focusFleetNode(uuid, (id) => openNodeDetail?.(id));
   };
 
   const handleCellClick = (
@@ -521,9 +522,9 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
     node: HomeNodeSummary,
   ) => {
     const key = `node-${node.uuid}`;
-    const isTouchInteraction =
+    const isTouchInteraction = e.detail !== 0 && (
       Date.now() - lastTouchTimeRef.current < 800 ||
-      (typeof window !== "undefined" && window.matchMedia?.("(hover: none)").matches);
+      (typeof window !== "undefined" && window.matchMedia?.("(hover: none)").matches));
 
     if (isTouchInteraction) {
       setTooltipTrigger("touch");
@@ -634,7 +635,7 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
     >
       <div className="mao-progress-section-header">
         <div className="flex items-baseline gap-1.5 min-w-0">
-          <span className="mao-progress-big-num">{onlinePct.toFixed(0)}%</span>
+          <span className="mao-progress-big-num">{onlineNodes + offlineNodes > 0 ? `${onlinePct.toFixed(0)}%` : "—"}</span>
           <span className="mao-progress-unit-label">在线率</span>
         </div>
         <div className="flex items-center gap-2">

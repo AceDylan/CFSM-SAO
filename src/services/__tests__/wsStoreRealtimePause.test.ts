@@ -12,6 +12,7 @@ import { CfsmServerSchema, EMPTY_CARRIER_PING } from "@/types/cfsm";
 interface FakeConnection {
   ids: string[];
   closed: boolean;
+  setAvailable(value: boolean): void;
   close(): void;
   updateIds(ids: string[]): void;
   /** 模拟后端推来一批样本。 */
@@ -37,6 +38,7 @@ vi.mock("@/services/cfsm/wsClient", () => ({
     const connection: FakeConnection = {
       ids: [...ids],
       closed: false,
+      setAvailable: handlers.onAvailabilityChange,
       close() {
         connection.closed = true;
       },
@@ -475,6 +477,29 @@ describe("实时连接时限（frontend_ws_timeout_minutes）", () => {
     await vi.advanceTimersByTimeAsync(0);
   });
 
+  it("keeps the paused sample across a route that releases every subscriber", async () => {
+    const store = await loadStore();
+    store.setRealtimeSessionLimitMinutes(1);
+    const release = store.retainStore();
+    await vi.advanceTimersByTimeAsync(60_000);
+    const stamp = store.getStoreStatusSnapshot().pausedSampleAt;
+    expect(stamp).toBeGreaterThan(0);
+    release();
+    await vi.advanceTimersByTimeAsync(2);
+    const releaseAgain = store.retainStore();
+    await vi.advanceTimersByTimeAsync(65_000);
+    await store.retryNodeSync();
+    expect(syncCount()).toBe(1);
+    expect(mocks.connections).toHaveLength(1);
+    expect(store.getStoreStatusSnapshot()).toMatchObject({ realtimeSessionExpired: true, pausedSampleAt: stamp, hydrated: true });
+    store.resumeRealtimeSession();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(syncCount()).toBe(2);
+    expect(mocks.connections).toHaveLength(2);
+    releaseAgain();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
   it("does nothing when the site sets no limit", async () => {
     const store = await loadStore();
     const release = store.retainStore();
@@ -537,6 +562,67 @@ describe("详情页只订阅正在看的这一台", () => {
 });
 
 describe("快照同步", () => {
+  it("stops retrying after three retries, then an explicit action can recover", async () => {
+    mocks.getServersSnapshot.mockRejectedValue(new Error("synthetic unreachable"));
+    const store = await loadStore();
+    const release = store.retainStore();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getStoreStatusSnapshot().retryState).toBe("waiting");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(syncCount()).toBe(4);
+    expect(store.getStoreStatusSnapshot().retryState).toBe("exhausted");
+    mocks.getServersSnapshot.mockResolvedValue(snapshot());
+    await Promise.all([store.retryNodeSync(), store.retryNodeSync()]);
+    expect(syncCount()).toBe(5);
+    expect(store.getStoreStatusSnapshot()).toMatchObject({ hydrated: true, retryState: "idle" });
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("keeps a newer probe's state and patch base after a delayed older offline snapshot", async () => {
+    const stamp = Date.now();
+    const first = snapshot();
+    mocks.getServersSnapshot.mockResolvedValueOnce(first);
+    const store = await loadStore(), release = store.retainStore();
+    await vi.advanceTimersByTimeAsync(1000);
+    const conn = mocks.connections[0];
+    conn.push([{ serverId: "node-a", ts: Date.now(), data: { cpu: 76, net_in_speed: 42, is_online: true } }]);
+    await vi.advanceTimersByTimeAsync(2000);
+    mocks.getServersSnapshot.mockResolvedValue({ ...first, servers: [CfsmServerSchema.parse({ id: "node-a",
+      name: "renamed", is_online: false, last_updated: stamp, cpu: 8, net_in_speed: 8 })] });
+    await store.retryNodeSync();
+    expect(store.getNodeMetricsSnapshot("node-a")).toMatchObject({ online: true, cpuPct: 76, netDown: 42 });
+    expect(store.getNodeMetaSnapshot("node-a")?.name).toBe("renamed");
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(store.getNodeMetricsSnapshot("node-a")?.online).toBe(true);
+    conn.push([{ serverId: "node-a", ts: Date.now(), data: { processes: 9 } }]);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(store.getNodeMetricsSnapshot("node-a")).toMatchObject({ online: true, cpuPct: 76, netDown: 42, process: 9 });
+    release(); await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("marks only the unreachable site's nodes unknown until actual data arrives", async () => {
+    const a = snapshot(["node-a"], "https://a.example"), b = snapshot(["node-b"], "https://b.example");
+    mocks.getServersSnapshot.mockResolvedValue({ ...a, servers: [...a.servers, ...b.servers],
+      baseByServerId: new Map([...a.baseByServerId, ...b.baseByServerId]) });
+    const store = await loadStore(), release = store.retainStore();
+    await vi.advanceTimersByTimeAsync(0);
+    const conn = mocks.connections.find((c) => c.ids.includes("node-a"))!;
+    conn.setAvailable(false);
+    expect(store.getNodeMetricsSnapshot("node-a")?.online).toBeNull();
+    expect(store.getNodeMetricsSnapshot("node-a")?.lastKnownOnline).toBe(true);
+    expect(store.getNodeMetricsSnapshot("node-b")?.online).toBe(true);
+    conn.setAvailable(true);
+    expect(store.getNodeMetricsSnapshot("node-a")?.online).toBeNull();
+    await vi.advanceTimersByTimeAsync(1000);
+    conn.push([{ serverId: "node-a", ts: Date.now(), data: { cpu: 20, net_in_speed: 0, net_out_speed: 0 } }]);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(store.getNodeMetricsSnapshot("node-a")?.online).toBe(true);
+    expect(store.getHomeNodeSummariesSnapshot().find(n => n.uuid === "node-a")?.bandwidthSampleAt).toBeGreaterThan(0);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
   it("backs off once per failed sync, even when a poll tick joined it", async () => {
     const startedAt = Date.now();
     const callTimes: number[] = [];

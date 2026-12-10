@@ -1,19 +1,17 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { pickPaletteSettings } from "@/hooks/useMetricColors";
-import { useAllPingLineOverrides } from "@/hooks/usePingOverview";
 import { usePublicConfig } from "@/hooks/usePublicConfig";
 import { useLocalThemeSettings } from "@/hooks/useThemeSettings";
 import { getPublic, saveThemeOptions } from "@/services/api";
-import { getJwtToken } from "@/services/cfsm/config";
+import { getJwtToken, getPrimaryApiBase } from "@/services/cfsm/config";
 import {
-  clearPingLineOverrides,
+  setPingLineOverrides,
   getAllPingLineOverrides,
-  subscribePingLineOverrideEdits,
 } from "@/services/pingLineOverrideStore";
 import { queryClient } from "@/services/queryClient";
 import {
   getLocalThemeSettings,
-  resetLocalThemeSettings,
+  persistLocalSettings,
   subscribeLocalThemeSettingsEdits,
 } from "@/services/themeSettingsStore";
 import type { Me, PublicConfig, ThemeSettings } from "@/types/cfsm";
@@ -37,19 +35,13 @@ export interface SiteThemeOptionsSources {
   localSettings: Record<string, unknown>;
   /** 设置页还没保存的表单草稿；取色器没有。 */
   draftSettings?: ThemeSettings;
-  /** 首页卡片上换过的线路（本机那份）。 */
+  /** 显式合并哪几台节点的线路；普通编辑与 JSON 导出传空。 */
   localLineOverrides: PingLineOverridesByNode;
 }
 
 /**
- * 「复制配置 JSON」与登录站长自动同步到后端发出去的站点快照，口径只在这里定：
- *
- * 1. 主题设置白名单（normalizeThemeSettings）：站点 → 本机 → 草稿逐层盖，默认外观先垫后台的设置；
- * 2. 卡片上换过的线路按行并进 `homepagePingLineOverrides`；
- * 3. 配色逐个颜色叠（pickPaletteSettings），不能跟着第 1 条整键盖。
- *
- * 取色器的「保存到后端」早先自己拼了一份：没垫后台默认外观 —— 主题设置里没写默认外观时写成了
- * 「跟随系统」，把后台设的深色 / 浅色对所有访客盖掉；也没带卡片上换的线路。
+ * 解析站点默认 + 本设备覆盖（含逐色覆盖）。日常发布仅取实际编辑过的键，
+ * 按最新站点配置合并；节点线路预览不会随复制配置或其它主题改动一起发布。
  */
 export function buildSiteThemeOptions({
   siteSettings,
@@ -81,7 +73,6 @@ export function buildSiteThemeOptions({
 export function useSiteThemeOptions(draftSettings?: ThemeSettings) {
   const { data: config } = usePublicConfig();
   const localSettings = useLocalThemeSettings();
-  const localLineOverrides = useAllPingLineOverrides();
 
   const snapshot = useMemo(
     () =>
@@ -90,13 +81,12 @@ export function useSiteThemeOptions(draftSettings?: ThemeSettings) {
         preferredAppearance: config?.preferredAppearance,
         localSettings,
         draftSettings,
-        localLineOverrides,
+        localLineOverrides: EMPTY_PING_LINE_OVERRIDES_BY_NODE,
       }),
     [
       config?.preferredAppearance,
       config?.theme_settings,
       draftSettings,
-      localLineOverrides,
       localSettings,
     ],
   );
@@ -114,161 +104,292 @@ export function useSiteThemeOptions(draftSettings?: ThemeSettings) {
  */
 export const SITE_THEME_SYNC_DEBOUNCE_MS = 1_000;
 
-/**
- * 「有改动还没同步上」的标记。改完没等到发出去就关了页、登录态失效、断网，改动都还留在本机；
- * 下次打开据此接着发。不看「本机有没有覆盖」本身：自动同步上线前站长存在本机的旧设置，不该一打开
- * 就被推到后端、盖掉他在别的设备上的配置（这台设备上再改任何一项时才会连同它们一起发）。
- */
 const SYNC_PENDING_STORAGE_KEY = "cfsm-luminaplus:site-sync-pending";
-
 export type SiteThemeSyncPhase = "idle" | "pending" | "saving" | "synced" | "error";
-
 export interface SiteThemeSyncStatus {
   phase: SiteThemeSyncPhase;
-  /** phase 为 error 时的原始错误，由界面按状态码提示。 */
   error: unknown;
 }
-
 const IDLE_STATUS: SiteThemeSyncStatus = { phase: "idle", error: null };
-
 let syncStatus = IDLE_STATUS;
 const syncStatusListeners = new Set<() => void>();
 let syncTimer: ReturnType<typeof setTimeout> | undefined;
 let syncRunning = false;
-let syncRerun = false;
-let editSeq = 0;
-
+let rerun = false;
+type Dict = Record<string, unknown>;
+type Edit = {
+  key: string;
+  site?: string;
+  node?: string;
+  undo?: boolean;
+  base?: unknown;
+  value?: unknown;
+  local?: unknown;
+  // 节点逐行覆盖还依赖通用线路的顺序。
+  lines?: unknown;
+  id: string;
+};
+const pending = new Map<string, Edit>();
+// One undo per node for this page session, checked against the published value before writing.
+const lastNodeWrites = new Map<string, Edit>();
+const guards = new Map<string, { edit: Edit; until: number }>();
+const slot = (e: Edit) => JSON.stringify([e.key, e.node]);
+const configNow = () => queryClient.getQueryData<PublicConfig>(["public"]);
+const snapshot = (config: PublicConfig, localSettings: Dict = {}) => buildSiteThemeOptions({
+  siteSettings: config.theme_settings, preferredAppearance: config.preferredAppearance,
+  localSettings, localLineOverrides: EMPTY_PING_LINE_OVERRIDES_BY_NODE,
+});
+const allowed = new Set([...Object.keys(normalizeThemeSettings({})), "metricColors", "darkDepth"]);
+function same(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  const left = a as Dict, right = b as Dict;
+  return Object.keys(left).length === Object.keys(right).length &&
+    Object.keys(left).every(k => Object.hasOwn(right, k) && same(left[k], right[k]));
+}
+function valueAt(values: Dict, edit: Edit) {
+  if (!edit.node) return values[edit.key];
+  const nodes = (values[edit.key] ?? {}) as Dict;
+  return Object.hasOwn(nodes, edit.node) ? nodes[edit.node] : undefined;
+}
+function applyValue(values: Dict, edit: Edit) {
+  let target = values;
+  const key = edit.node ?? edit.key;
+  if (edit.node) {
+    target = { ...(values[edit.key] as Dict | undefined) };
+    values[edit.key] = target;
+  }
+  if (edit.value === undefined) delete target[key];
+  else target[key] = edit.value;
+}
 function setSyncStatus(next: SiteThemeSyncStatus) {
   syncStatus = next;
   for (const listener of syncStatusListeners) listener();
 }
-
-function writeSyncPending(pending: boolean) {
+// Journal carries intent and its original base through refresh. Merge by entry ID so that clearing
+// an acknowledged entry does not delete a newer draft written from another tab.
+function readJournal(): Edit[] {
   try {
-    if (pending) window.localStorage.setItem(SYNC_PENDING_STORAGE_KEY, String(Date.now()));
+    const data = JSON.parse(window.localStorage.getItem(SYNC_PENDING_STORAGE_KEY) || "null");
+    if (!Array.isArray(data)) return []; // old timestamp marker has no reliable edit baseline
+    return data.filter((e): e is Edit => e && typeof e.id === "string" && allowed.has(e.key) &&
+      (e.node == null || (e.key === "homepagePingLineOverrides" && typeof e.node === "string" && !!e.node && e.node !== "__proto__")));
+  } catch { return []; }
+}
+function updateJournal(add: Edit[], remove: Edit[] = []) {
+  try {
+    const kept = readJournal().filter(e => !remove.some(old => old.id === e.id));
+    for (const e of add) if (!kept.some(old => old.id === e.id)) kept.push(e);
+    if (kept.length) window.localStorage.setItem(SYNC_PENDING_STORAGE_KEY, JSON.stringify(kept));
     else window.localStorage.removeItem(SYNC_PENDING_STORAGE_KEY);
-  } catch {
-    // 写不进去只是少了「下次打开接着发」，本次会话照常同步。
-  }
+  } catch { /* In-memory edits still work. */ }
 }
-
-function readSyncPending(): boolean {
-  try {
-    return window.localStorage.getItem(SYNC_PENDING_STORAGE_KEY) != null;
-  } catch {
-    return false;
-  }
+function token() { return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`; }
+function stage(edit: Edit) {
+  edit.site = getPrimaryApiBase();
+  const key = slot(edit);
+  const old = pending.get(key);
+  if (old) { edit.base = old.base; edit.lines = old.lines; }
+  pending.set(key, edit);
+  updateJournal([edit], old ? [old] : []);
 }
-
-/**
- * 这台设备的改动要不要自动同步到后端：有令牌，且登录校验（`["me"]`）没判成未登录。
- * 光看令牌不够：令牌过期的老访客每改一次颜色都会撞一次 401。
- */
 export function canSyncSiteTheme(): boolean {
-  if (!getJwtToken()) return false;
-  return queryClient.getQueryData<Me>(["me"])?.logged_in !== false;
+  return !!getJwtToken() && queryClient.getQueryData<Me>(["me"])?.logged_in !== false;
 }
-
-/** 设置页、取色器判断「登录站长」用，与自动同步同口径；随登录校验结果更新。 */
 export function useCanSyncSiteTheme(): boolean {
   const me = useSyncExternalStore(
-    (listener) => queryClient.getQueryCache().subscribe(listener),
+    listener => queryClient.getQueryCache().subscribe(listener),
     () => queryClient.getQueryData<Me>(["me"]),
   );
   return Boolean(getJwtToken()) && me?.logged_in !== false;
 }
-
-function scheduleSync(delayMs: number) {
+function scheduleSync(ms: number) {
   if (syncTimer !== undefined) clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => {
-    syncTimer = undefined;
-    void runSync();
-  }, delayMs);
+  syncTimer = setTimeout(() => { syncTimer = undefined; void runSync(); }, ms);
 }
-
-function sameJson(left: unknown, right: unknown) {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
-
-function handleLocalEdit() {
-  if (!canSyncSiteTheme()) return;
-  editSeq += 1;
-  writeSyncPending(true);
+function queue(ms: number) {
   if (!syncRunning) setSyncStatus({ phase: "pending", error: null });
-  scheduleSync(SITE_THEME_SYNC_DEBOUNCE_MS);
+  scheduleSync(ms);
 }
-
-/**
- * 把「站点配置 + 本机改动」整份发到后端（`POST /api/theme_options`），成功后本机改动清掉、以后端为准。
- *
- * - 同一时刻只跑一个请求：途中又改过就等这次回来再发一轮，两次请求乱序到达会让旧快照盖掉新的；
- * - 成功后**先写 config 缓存、再丢本机**，反过来中间那次渲染是「旧站点配置 + 空的本机」，页面会闪回旧设置；
- *   只丢发出去的那份，请求途中又改过的留着下一轮一起发；
- * - 不另拉 `/api/config`：刚保存完那两分钟里很可能拿回旧的一份（见 api 的 THEME_OPTIONS_WRITE_TRUST_MS）；
- * - 快照和站点现有的一样就不发（比如颜色又调回了站点色），本机那份照样清掉；
- * - 失败不自动重试：401/403 重试也是一样的结果，等用户重试或下一次改动。
- */
+function handleLocalEdit(before: Dict, after: Dict) {
+  const config = configNow();
+  if (!config || !canSyncSiteTheme()) return;
+  const base = snapshot(config), desired = snapshot(config, after);
+  let changed = false;
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (!allowed.has(key) || same(before[key], after[key])) continue;
+    stage({ key, base: base[key], value: desired[key], local: after[key], id: token() });
+    changed = true;
+  }
+  if (changed) queue(SITE_THEME_SYNC_DEBOUNCE_MS);
+}
+/** Preview choices never enter the publish queue through edits to other fields/nodes. */
+export function publishNodePingLines(node: string, inherit = false): void {
+  const config = configNow();
+  if (!node || node === "__proto__" || !config || !canSyncSiteTheme()) return;
+  const site = snapshot(config);
+  const key = "homepagePingLineOverrides";
+  const preview = getAllPingLineOverrides()[node];
+  const lines = site.homepageMultiPingTaskIds as number[];
+  const merged = mergePingLineOverridesByNode(lines, site[key] as PingLineOverridesByNode, preview ? { [node]: preview } : {});
+  stage({ key, node, base: valueAt(site, { key, node, id: "" }), value: inherit ? undefined : merged[node],
+    local: preview, lines, id: token() });
+  queue(0);
+}
+export function canUndoNodePingPublish(node: string): boolean {
+  const last = lastNodeWrites.get(node);
+  const config = configNow();
+  if (!last || !config || !canSyncSiteTheme() || pending.has(slot(last))) return false;
+  const site = snapshot(config);
+  return same(valueAt(site, last), last.value) && same(site.homepageMultiPingTaskIds, last.lines);
+}
+export function undoNodePingPublish(node: string) {
+  if (!canUndoNodePingPublish(node)) return;
+  const last = lastNodeWrites.get(node)!;
+  stage({ ...last, base: last.value, value: last.base, undo: true, id: token(), local: undefined });
+  queue(0);
+}
+type Conflict = { edit: Edit; remote: unknown; lines: unknown };
+function shortValue(value: unknown) {
+  if (value == null) return "未设置";
+  if (typeof value === "boolean") return value ? "开启" : "关闭";
+  if (typeof value === "object") return `含 ${Object.keys(value).length} 项`;
+  const text = String(value);
+  return text.length > 40 ? text.slice(0, 40) + "…" : text;
+}
+export class SiteThemeConflict extends Error {
+  constructor(public readonly items: Conflict[]) {
+    super(`同一项已被修改，未覆盖站点，本机草稿已保留：${items.map(({ edit, remote }) =>
+      `${edit.node ? "节点默认线路" : edit.key}（本站：${shortValue(remote)}，本机：${shortValue(edit.value)}）`).join("；")}`);
+  }
+  get changedLineLayout() {
+    return this.items.some(({ edit, lines }) => edit.node && !same(lines, edit.lines));
+  }
+}
+function clearLocal(edits: Edit[]) {
+  const local = { ...getLocalThemeSettings() };
+  let changed = false;
+  for (const e of edits) {
+    if (e.node) {
+      if (same(getAllPingLineOverrides()[e.node], e.local)) setPingLineOverrides(e.node, {});
+    } else if (Object.hasOwn(local, e.key) && same(local[e.key], e.local)) {
+      delete local[e.key]; changed = true;
+    }
+  }
+  if (changed) persistLocalSettings(local);
+}
+function forget(edits: Edit[]) {
+  for (const e of edits) if (pending.get(slot(e))?.id === e.id) pending.delete(slot(e));
+  updateJournal([], edits);
+}
+/** Rebase only on the version the user reviewed. A further edit on the server is another conflict. */
+export function resolveSiteThemeConflict(keepMine: boolean) {
+  if (!(syncStatus.error instanceof SiteThemeConflict) || (keepMine && syncStatus.error.changedLineLayout)) return;
+  for (const { edit, remote, lines } of syncStatus.error.items) {
+    if (pending.get(slot(edit))?.id !== edit.id) continue;
+    forget([edit]);
+    if (keepMine) {
+      guards.delete(slot(edit));
+      stage({ ...edit, base: remote, lines: edit.node ? lines : undefined, id: token() });
+    } else clearLocal([edit]);
+  }
+  if (pending.size) queue(0);
+  else setSyncStatus(IDLE_STATUS);
+}
 async function runSync() {
-  if (syncRunning) {
-    syncRerun = true;
+  if (syncRunning) { rerun = true; return; }
+  if (!pending.size) return;
+  if (!canSyncSiteTheme()) {
+    setSyncStatus({ phase: "error", error: new Error("请重新登录后重试，改动已留在本机。") });
     return;
   }
   syncRunning = true;
-  const seq = editSeq;
   setSyncStatus({ phase: "saving", error: null });
+  const execute = async () => {
+    const edits = [...pending.values()];
+    if (!edits.length) return;
+    const fresh = await getPublic({ fresh: true });
+    // A pending request can be discarded or superseded while reading/before acquiring the lock.
+    if (edits.some(e => pending.get(slot(e))?.id !== e.id)) {
+      rerun = pending.size > 0;
+      if (!rerun) setSyncStatus(IDLE_STATUS);
+      return;
+    }
+    const remote = snapshot(fresh);
+    const next: Dict = { ...fresh.theme_settings };
+    const conflicts: Conflict[] = [];
+    const writes: Edit[] = [];
+    for (const e of edits) {
+      const current = valueAt(remote, e);
+      const linesChanged = e.node && !same(e.lines, remote.homepageMultiPingTaskIds);
+      if (linesChanged || (!same(current, e.base) && !same(current, e.value))) {
+        conflicts.push({ edit: e, remote: current, lines: remote.homepageMultiPingTaskIds });
+      } else if (!same(current, e.value)) {
+        applyValue(next, e); writes.push(e);
+      }
+    }
+    if (conflicts.length) {
+      queryClient.setQueryData(["public"], fresh);
+      throw new SiteThemeConflict(conflicts);
+    }
+    // A CF worker can return a stale snapshot even on a network GET. Never knowingly revert a
+    // change this client has just had acknowledged. There is no server-side CAS in this API.
+    for (const [key, guard] of guards) {
+      if (guard.until <= Date.now()) { guards.delete(key); continue; }
+      if (same(valueAt(remote, guard.edit), guard.edit.base) && !same(guard.edit.base, guard.edit.value)) {
+        throw new Error("站点返回的配置与刚确认的版本不同，未覆盖。请稍后重试。");
+      }
+    }
+    const saved = writes.length ? (await saveThemeOptions(next)).theme_options : fresh.theme_settings;
+    const acknowledged = { ...fresh, theme_settings: saved };
+    const effective = snapshot(acknowledged);
+    queryClient.setQueryData(["public"], acknowledged);
+    if (writes.some(e => !same(valueAt(effective, e), e.value))) {
+      throw new Error("站点返回的值与本次改动不一致，已保留本机草稿。");
+    }
+    for (const e of writes) {
+      guards.set(slot(e), { edit: e, until: Date.now() + 150_000 });
+      if (e.node) {
+        if (e.undo) lastNodeWrites.delete(e.node);
+        else lastNodeWrites.set(e.node, e);
+      }
+    }
+    const done = edits.filter(e => pending.get(slot(e))?.id === e.id);
+    for (const e of edits) {
+      const later = pending.get(slot(e));
+      if (later && later.id !== e.id) {
+        const rebased = { ...later, base: e.value };
+        pending.set(slot(e), rebased);
+        updateJournal([rebased], [later]);
+      }
+    }
+    forget(done);
+    clearLocal(done);
+    setSyncStatus({ phase: pending.size ? "pending" : "synced", error: null });
+  };
   try {
-    const config = await queryClient.ensureQueryData<PublicConfig>({
-      queryKey: ["public"],
-      queryFn: ({ signal }) => getPublic({ signal }),
-    });
-    const localSettings = getLocalThemeSettings();
-    const localLineOverrides = getAllPingLineOverrides();
-    const site = {
-      siteSettings: config.theme_settings,
-      preferredAppearance: config.preferredAppearance,
-      localSettings: {},
-      localLineOverrides: EMPTY_PING_LINE_OVERRIDES_BY_NODE,
-    };
-    const snapshot = buildSiteThemeOptions({ ...site, localSettings, localLineOverrides });
-    if (!sameJson(snapshot, buildSiteThemeOptions(site))) {
-      const { theme_options: saved } = await saveThemeOptions(snapshot);
-      queryClient.setQueryData<PublicConfig>(["public"], (current) =>
-        current ? { ...current, theme_settings: saved } : current,
-      );
-    }
-    if (sameJson(getLocalThemeSettings(), localSettings)) resetLocalThemeSettings();
-    if (sameJson(getAllPingLineOverrides(), localLineOverrides)) clearPingLineOverrides();
-    if (editSeq === seq) {
-      writeSyncPending(false);
-      setSyncStatus({ phase: "synced", error: null });
-    }
+    // Coordinate same-origin tabs when Web Locks are available. Cross-device atomicity would
+    // require support in the backend itself, not a client lock.
+    if (globalThis.navigator?.locks) await navigator.locks.request("cfsm-site-theme-publish", execute);
+    else await execute();
   } catch (error) {
     setSyncStatus({ phase: "error", error });
   } finally {
     syncRunning = false;
-    if (syncRerun || editSeq !== seq) {
-      syncRerun = false;
-      if (syncTimer === undefined) scheduleSync(0);
-    }
+    if (rerun) { rerun = false; if (syncTimer === undefined) scheduleSync(0); }
   }
 }
-
-/**
- * 开始监听本机改动（AppShell 挂载时调用一次）。上次有没同步上的改动，这次打开接着发。
- */
 export function startSiteThemeAutoSync(): () => void {
-  const stopThemeEdits = subscribeLocalThemeSettingsEdits(handleLocalEdit);
-  const stopLineEdits = subscribePingLineOverrideEdits(handleLocalEdit);
-  if (readSyncPending() && getJwtToken()) {
-    editSeq += 1;
-    scheduleSync(SITE_THEME_SYNC_DEBOUNCE_MS);
+  const stop = subscribeLocalThemeSettingsEdits(handleLocalEdit);
+  // Only resume records with an original baseline. Legacy markers and older local-only settings
+  // remain local; a new unrelated edit must never publish all of them.
+  if (getJwtToken()) {
+    for (const e of readJournal()) {
+      if (e.site === getPrimaryApiBase() && !pending.has(slot(e))) pending.set(slot(e), e);
+    }
+    if (pending.size) queue(SITE_THEME_SYNC_DEBOUNCE_MS);
   }
-  return () => {
-    stopThemeEdits();
-    stopLineEdits();
-    if (syncTimer !== undefined) clearTimeout(syncTimer);
-    syncTimer = undefined;
-  };
+  return () => { stop(); if (syncTimer !== undefined) clearTimeout(syncTimer); syncTimer = undefined; };
 }
 
 /**
@@ -294,8 +415,7 @@ export function hasUnsyncedLocalChanges({
 /** 失败后手动重试（登录态失效重新登录回来、完成人机验证之后）。 */
 export function retrySiteThemeSync(): void {
   if (!getJwtToken()) return;
-  editSeq += 1;
-  scheduleSync(0);
+  if (pending.size) queue(0);
 }
 
 /**
@@ -304,7 +424,7 @@ export function retrySiteThemeSync(): void {
 export function cancelSiteThemeSync(): void {
   if (syncTimer !== undefined) clearTimeout(syncTimer);
   syncTimer = undefined;
-  writeSyncPending(false);
+  forget([...pending.values()]);
   if (!syncRunning) setSyncStatus(IDLE_STATUS);
 }
 
@@ -332,8 +452,9 @@ export function resetSiteThemeSyncForTest(): void {
   if (syncTimer !== undefined) clearTimeout(syncTimer);
   syncTimer = undefined;
   syncRunning = false;
-  syncRerun = false;
-  editSeq = 0;
+  rerun = false;
+  guards.clear();
+  lastNodeWrites.clear();
   syncStatus = IDLE_STATUS;
-  writeSyncPending(false);
+  forget([...pending.values()]);
 }

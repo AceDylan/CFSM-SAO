@@ -44,6 +44,8 @@ const ErrorBodySchema = z
   .passthrough();
 
 export interface RequestOptions {
+  /** 保存配置前的读取不能使用浏览器缓存或页面启动预取。 */
+  fresh?: boolean;
   signal?: AbortSignal;
   timeout?: number;
   /** 指定后端；多站部署时用于把详情/历史请求打到拥有该服务器的站点。 */
@@ -139,7 +141,7 @@ async function fetchAndParse<S extends z.ZodTypeAny>(
   const url = `${base}${path}`;
   const resp = await fetchWithTimeout(
     url,
-    { credentials: "include", headers: buildHeaders(options?.skipTurnstileHeaders) },
+    { credentials: "include", headers: buildHeaders(options?.skipTurnstileHeaders), ...(options?.fresh ? { cache: "no-store" as const } : {}) },
     options?.timeout ?? DEFAULT_API_TIMEOUT_MS,
     options?.signal,
   );
@@ -189,6 +191,7 @@ export async function cfsmGet<S extends z.ZodTypeAny>(
   // 消费超前预取的主站 /api/config
   if (
     path === "/api/config" &&
+    !options?.fresh &&
     (!options?.base || options.base === getPrimaryApiBase()) &&
     !options?.signal?.aborted &&
     typeof window !== "undefined"

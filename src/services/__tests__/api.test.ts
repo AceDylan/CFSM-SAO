@@ -383,6 +383,8 @@ describe("saveThemeOptions", () => {
     await saveThemeOptions({ accent: "green" });
     expect((await getPublic()).theme_settings).toEqual({ accent: "green" });
 
+    expect((await getPublic({ fresh: true })).theme_settings).toEqual({ accent: "stale" });
+    expect(fetchMock.mock.calls.at(-1)?.[1]).toMatchObject({ cache: "no-store" });
     vi.spyOn(Date, "now").mockReturnValue(savedAt + 3 * 60_000);
     expect((await getPublic()).theme_settings).toEqual({ accent: "stale" });
   });

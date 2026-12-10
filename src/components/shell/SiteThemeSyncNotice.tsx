@@ -3,6 +3,8 @@ import { useLocation } from "react-router-dom";
 import { Cloud, CloudAlert } from "lucide-react";
 import {
   retrySiteThemeSync,
+  resolveSiteThemeConflict,
+  SiteThemeConflict,
   startSiteThemeAutoSync,
   useSiteThemeSyncStatus,
 } from "@/hooks/useSiteThemeOptions";
@@ -33,6 +35,7 @@ export function SiteThemeSyncNotice() {
   const [showSuccess, setShowSuccess] = useState(false);
   const previousPhase = useRef(status.phase);
   const { search } = useLocation();
+  const conflict = status.error instanceof SiteThemeConflict ? status.error : null;
   const onSettingsPage =
     new URLSearchParams(search).get("view") === "theme-manage" ||
     (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "theme-manage");
@@ -49,8 +52,8 @@ export function SiteThemeSyncNotice() {
     return () => window.clearTimeout(timer);
   }, [status.phase]);
 
-  if (status.phase !== "error" || status.error === dismissedError) {
-    if (!showSuccess || onSettingsPage) return null;
+  if (status.phase !== "error" || (!conflict && status.error === dismissedError)) {
+    if (!showSuccess || onSettingsPage || status.phase !== "synced") return null;
     return (
       <section
         className="realtime-session-prompt site-theme-sync-notice is-success"
@@ -77,20 +80,14 @@ export function SiteThemeSyncNotice() {
         <p>{describeSyncError(status.error)}</p>
       </div>
       <div className="realtime-session-prompt-actions">
-        <button
-          type="button"
-          className="control-button realtime-session-prompt-button"
-          onClick={() => setDismissedError(status.error)}
-        >
-          关闭
-        </button>
-        <button
-          type="button"
-          className="control-button realtime-session-prompt-button is-primary"
-          onClick={retrySiteThemeSync}
-        >
-          重试
-        </button>
+        {conflict ? <>
+          <button type="button" className="control-button realtime-session-prompt-button" onClick={() => resolveSiteThemeConflict(false)}>采用站点版本</button>
+          {conflict.changedLineLayout ? <small>通用线路顺序已改变，请采用站点版本后重新选线。</small> :
+            <button type="button" className="control-button realtime-session-prompt-button is-primary" onClick={() => resolveSiteThemeConflict(true)}>采用上述本机改动</button>}
+        </> : <>
+          <button type="button" className="control-button realtime-session-prompt-button" onClick={() => setDismissedError(status.error)}>关闭</button>
+          <button type="button" className="control-button realtime-session-prompt-button is-primary" onClick={retrySiteThemeSync}>重试</button>
+        </>}
       </div>
     </section>
   );

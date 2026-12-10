@@ -9,13 +9,14 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { Check, RotateCcw } from "lucide-react";
+import { Check, CloudUpload, RotateCcw } from "lucide-react";
 import {
   useAvailablePingTaskIds,
   useNodePingLineOverrides,
   useNodeMultiPingTaskIds,
 } from "@/hooks/usePingOverview";
 import { useCarrierNames } from "@/hooks/usePublicConfig";
+import { canUndoNodePingPublish, publishNodePingLines, undoNodePingPublish, useCanSyncSiteTheme } from "@/hooks/useSiteThemeOptions";
 import { useThemeSettings } from "@/hooks/useThemeSettings";
 import { CARRIER_TASKS, carrierTaskName } from "@/services/cfsm/mappers";
 import { setPingLineOverrides } from "@/services/pingLineOverrideStore";
@@ -34,9 +35,7 @@ const VIEWPORT_MARGIN_PX = 8;
 /**
  * 多线路卡片上的线路名：点开给这台节点的这一行换一条线路。
  *
- * 换的先存本机、逐节点逐行记（`pingLineOverrideStore`）；登录站长到设置页点「保存到后端」才会并进
- * 站点配置（`homepagePingLineOverrides`）、对所有访客生效。换线路本身不发任何请求 ——
- * 首页缓冲区里每个样本本来就带着全部线路的值，换的只是「画哪一条」。
+ * 点线路只改变本机的该节点，站长可以单独发布该节点、也可以移除已发布的节点专属设置。
  * 菜单本体只在打开时挂载：首页几十张卡 × 几行，平时每行只是一颗按钮，不订阅设置和缓冲区。
  */
 export function PingLineSwitcher({
@@ -104,6 +103,7 @@ function PingLineMenu({
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const { homepageMultiPingTaskIds, homepagePingLineOverrides } = useThemeSettings();
+  const canPublish = useCanSyncSiteTheme();
   const overrides = useNodePingLineOverrides(uuid);
   const available = useAvailablePingTaskIds(uuid);
   const carrierNames = useCarrierNames();
@@ -122,6 +122,8 @@ function PingLineMenu({
   ).map((task) => task.id);
   // 没有生效的本机覆盖时 resolve 原样返回默认那份数组，引用不同就说明本机换过。
   const customized = preferred !== nodeDefault;
+  const canUndo = canPublish && canUndoNodePingPublish(uuid);
+  const siteCustomized = Object.keys(nodePingLineOverrides(homepagePingLineOverrides, uuid)).length > 0;
 
   useLayoutEffect(() => {
     const trigger = triggerRef.current;
@@ -144,7 +146,7 @@ function PingLineMenu({
       above ? anchor.top - PANEL_GAP_PX - shownHeight : anchor.bottom + PANEL_GAP_PX
     }px`;
     panel.style.left = `${Math.max(VIEWPORT_MARGIN_PX, Math.min(anchor.left, maxLeft))}px`;
-  }, [customized, options.length, triggerRef]);
+  }, [customized, siteCustomized, canPublish, canUndo, options.length, triggerRef]);
 
   useEffect(() => {
     const panel = panelRef.current;
@@ -221,6 +223,7 @@ function PingLineMenu({
       aria-label="切换线路"
       onKeyDown={handleKeyDown}
     >
+      <div className="px-2 py-1 text-[11px] text-(--text-muted)">选择线路仅在本机预览</div>
       {options.map((taskId) => {
         const active = taskId === currentTaskId;
         // 已经在别的行显示的线路：选它是两行互换，不会画出两行一样的。
@@ -250,9 +253,24 @@ function PingLineMenu({
             onClick={reset}
           >
             <RotateCcw size={13} aria-hidden />
-            <span className="ping-line-menu-label">恢复默认</span>
+            <span className="ping-line-menu-label">取消本机预览</span>
           </button>
         </>
+      )}
+      {canPublish && customized && (
+        <button type="button" className="ping-line-menu-item" onClick={() => { publishNodePingLines(uuid); onClose(true); }}>
+          <CloudUpload size={13} aria-hidden />设为此节点的本站默认
+        </button>
+      )}
+      {canUndo && (
+        <button type="button" className="ping-line-menu-item" onClick={() => { undoNodePingPublish(uuid); onClose(true); }}>
+          <RotateCcw size={13} aria-hidden />撤销上次本站换线
+        </button>
+      )}
+      {canPublish && siteCustomized && (
+        <button type="button" className="ping-line-menu-item" onClick={() => { publishNodePingLines(uuid, true); onClose(true); }}>
+          <RotateCcw size={13} aria-hidden />本站此节点改回通用线路
+        </button>
       )}
     </div>,
     document.body,

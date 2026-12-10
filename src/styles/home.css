@@ -618,6 +618,9 @@
   flex-shrink: 0;
 }
 
+button.mao-status-pill { cursor: pointer; }
+button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
 .mao-status-pill.is-healthy {
   background: color-mix(in srgb, var(--status-success) 14%, transparent);
   color: var(--status-success);
@@ -1795,6 +1798,7 @@
 
 .server-card.is-highlight-target,
 .compact-node-card.is-highlight-target,
+.mini-node-card.is-highlight-target,
 .node-list-row.is-highlight-target {
   animation: mao-target-ring 2s ease-out;
 }

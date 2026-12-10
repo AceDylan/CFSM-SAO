@@ -1,5 +1,5 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { FleetNodeLink as Link } from "@/hooks/useFleetNavigation";
 import {
   Cpu,
   Gauge,
@@ -134,7 +134,7 @@ export const NodeCard = memo(function NodeCard({
             downRate={downRate}
             trafficTrend={trafficTrend}
             isOnline={isOnline}
-            offlineLabel={isStandby ? "待机" : "离线"}
+            offlineLabel={model.status === "unknown" ? "状态待确认" : isStandby ? "待机" : "离线"}
             redrawKey={redrawKey}
           />
 

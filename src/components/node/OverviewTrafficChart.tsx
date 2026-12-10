@@ -19,8 +19,27 @@ interface HoverInfo {
 const MAX_HISTORY_POINTS = 16;
 
 export function appendTrafficPoint(history: SingleTrafficPoint[], point: SingleTrafficPoint) {
-  history.push(point);
+  const last = history.at(-1);
+  if (last && point.time < last.time) return;
+  if (last?.time === point.time) history[history.length - 1] = point;
+  else history.push(point);
   if (history.length > MAX_HISTORY_POINTS) history.shift();
+}
+
+export function trafficTimeRatio(points: SingleTrafficPoint[], index: number): number {
+  if (points.length < 2) return 0;
+  const span = points[points.length - 1].time - points[0].time;
+  return span > 0 ? (points[index].time - points[0].time) / span : 0;
+}
+
+/** Do not imply measurements during a prolonged interruption. */
+export function trafficSegments(points: SingleTrafficPoint[]) {
+  const segments: number[][] = [];
+  points.forEach((point, index) => {
+    if (!index || point.time - points[index - 1].time > 60_000) segments.push([]);
+    segments[segments.length - 1].push(index);
+  });
+  return segments;
 }
 
 function formatPointTime(timeMs: number): string {
@@ -167,12 +186,12 @@ function SingleTrafficCard({
   gradientBottom,
   haloRgba,
   isDark = true,
-  hasData,
+  sampleAt,
 }: {
   title: string;
   direction: "up" | "down";
   rate: number;
-  hasData: boolean;
+  sampleAt: number;
   color: string;
   gradientTop: string;
   gradientBottom: string;
@@ -189,9 +208,10 @@ function SingleTrafficCard({
 
   // 只记录真实样本；首批指标到达前的占位 0 不入曲线，也不伪造开屏历史。
   useEffect(() => {
-    if (!hasData) return;
-    appendTrafficPoint(historyRef.current, { time: Date.now(), rate });
-  }, [hasData, rate]);
+    if (sampleAt > 0) appendTrafficPoint(historyRef.current, { time: sampleAt, rate });
+    else historyRef.current = [];
+    setHoverInfo(null);
+  }, [sampleAt, rate]);
 
   // Canvas 绘制曲线与波形函数
   const draw = useCallback(() => {
@@ -292,7 +312,7 @@ function SingleTrafficCard({
 
       // 绘制悬浮垂直高亮轴
       if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < points.length) {
-        const hoverX = paddingLeft + (hoverIdx / (points.length - 1)) * plotWidth;
+        const hoverX = paddingLeft + trafficTimeRatio(points, hoverIdx) * plotWidth;
         const barWidth = 18;
 
         ctx.fillStyle = effectiveDark ? "rgba(255, 255, 255, 0.06)" : haloRgba;
@@ -319,34 +339,28 @@ function SingleTrafficCard({
       gradient.addColorStop(0, gradientTop);
       gradient.addColorStop(1, gradientBottom);
 
-      ctx.beginPath();
-      points.forEach((p, idx) => {
-        const x = paddingLeft + (idx / (points.length - 1)) * plotWidth;
-        const y = paddingTop + plotHeight - (p.rate / maxVal) * plotHeight;
-        if (idx === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.lineTo(paddingLeft + plotWidth, paddingTop + plotHeight);
-      ctx.lineTo(paddingLeft, paddingTop + plotHeight);
-      ctx.closePath();
-      ctx.fillStyle = gradient;
-      ctx.fill();
-
-      // 折线
-      ctx.beginPath();
-      points.forEach((p, idx) => {
-        const x = paddingLeft + (idx / (points.length - 1)) * plotWidth;
-        const y = paddingTop + plotHeight - (p.rate / maxVal) * plotHeight;
-        if (idx === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
+      for (const segment of trafficSegments(points)) {
+        if (segment.length < 2) continue;
+        ctx.beginPath();
+        for (const [i, idx] of segment.entries()) {
+          const x = paddingLeft + trafficTimeRatio(points, idx) * plotWidth;
+          const y = paddingTop + plotHeight * (1 - points[idx].rate / maxVal);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.lineTo(paddingLeft + trafficTimeRatio(points, segment[segment.length - 1]) * plotWidth, paddingTop + plotHeight);
+        ctx.lineTo(paddingLeft + trafficTimeRatio(points, segment[0]) * plotWidth, paddingTop + plotHeight);
+        ctx.closePath();
+        ctx.fillStyle = gradient;
+        ctx.fill();
+      }
 
       // 数据圆圈节点（内部线条色，外圈纯白）
       points.forEach((p, idx) => {
-        const x = paddingLeft + (idx / (points.length - 1)) * plotWidth;
+        const x = paddingLeft + trafficTimeRatio(points, idx) * plotWidth;
         const y = paddingTop + plotHeight - (p.rate / maxVal) * plotHeight;
         const isHovered = hoverIdx === idx;
 
@@ -372,7 +386,7 @@ function SingleTrafficCard({
   useEffect(() => {
     const animId = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(animId);
-  }, [draw, hasData, rate]);
+  }, [draw, sampleAt, rate]);
 
   // 监听容器与视口尺寸变化，自适应重绘，杜绝任何桌面端与移动端切换时的拉伸形变
   useEffect(() => {
@@ -423,11 +437,12 @@ function SingleTrafficCard({
 
     const x = e.clientX - rect.left;
     const ratio = Math.max(0, Math.min(1, (x - paddingLeft) / plotWidth));
-    const idx = Math.round(ratio * (points.length - 1));
+    const idx = points.reduce((nearest, _, i) => Math.abs(trafficTimeRatio(points, i) - ratio) <
+      Math.abs(trafficTimeRatio(points, nearest) - ratio) ? i : nearest, 0);
     const point = points[idx];
     if (!point) return;
 
-    const pointX = paddingLeft + (idx / (points.length - 1)) * plotWidth;
+    const pointX = paddingLeft + trafficTimeRatio(points, idx) * plotWidth;
     setHoverInfo({
       index: idx,
       time: point.time,
@@ -469,7 +484,7 @@ function SingleTrafficCard({
           <span>{title}</span>
         </div>
         <span className="mao-realtime-chart-rates" style={{ color }}>
-          {direction === "up" ? "↑" : "↓"} {formatByteRateLabel(rate)}
+          {direction === "up" ? "↑" : "↓"} {sampleAt > 0 ? formatByteRateLabel(rate) : "—"}
         </span>
       </div>
       <div
@@ -512,10 +527,12 @@ export function OverviewTrafficChart({
   netUp,
   netDown,
   colorTheme: propColorTheme,
+  sampleAt,
 }: {
   netUp: number;
   netDown: number;
   colorTheme?: MatrixColorTheme;
+  sampleAt: number;
 }) {
   const { resolvedAppearance } = usePreferences();
   const themeSettings = useThemeSettings();
@@ -523,20 +540,15 @@ export function OverviewTrafficChart({
   const activeTheme = propColorTheme ?? themeSettings.matrixColorTheme ?? "default";
   const styles = getTrafficChartThemeStyles(activeTheme, isDark);
   const totalRate = formatByteRate(netUp + netDown);
-  // 全站合计首次大于 0 才算收到真实指标；之后的 0 是真实空闲，照常记录。
-  const hasDataRef = useRef(false);
-  if (netUp + netDown > 0) hasDataRef.current = true;
-  const hasData = hasDataRef.current;
-
   return (
     <div className="mao-progress-section mao-network-section">
       <div className="mao-progress-section-header">
         <div className="flex items-baseline gap-1.5 min-w-0">
           <span className="mao-progress-big-num">
-            {totalRate.value}
+            {sampleAt > 0 ? totalRate.value : "—"}
           </span>
           <span className="mao-progress-unit-label">
-            {totalRate.unit} 实时总带宽
+            {sampleAt > 0 ? totalRate.unit : ""} 实时总带宽
           </span>
         </div>
       </div>
@@ -546,7 +558,7 @@ export function OverviewTrafficChart({
           title="上行网络"
           direction="up"
           rate={netUp}
-          hasData={hasData}
+          sampleAt={sampleAt}
           color={styles.up.color}
           gradientTop={styles.up.gradientTop}
           gradientBottom={styles.up.gradientBottom}
@@ -557,7 +569,7 @@ export function OverviewTrafficChart({
           title="下行网络"
           direction="down"
           rate={netDown}
-          hasData={hasData}
+          sampleAt={sampleAt}
           color={styles.down.color}
           gradientTop={styles.down.gradientTop}
           gradientBottom={styles.down.gradientBottom}

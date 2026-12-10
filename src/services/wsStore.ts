@@ -8,6 +8,7 @@ import type {
 import { getServersSnapshot, getServerDetail, type ServersSnapshot } from "@/services/api";
 import {
   emptyNodeMetrics,
+  ONLINE_THRESHOLD_MS,
   isServerOnline,
   mergeServerPatch,
   normalizeTimestamp,
@@ -37,7 +38,10 @@ export interface StoreStatusSnapshot {
   failureStreak: number;
   hydrated: boolean;
   nodeInfoError: boolean;
-  /** WebSocket 是否可用；false 表示当前靠轮询兜底。 */
+  retryState: "idle" | "waiting" | "loading" | "exhausted";
+  /** 最近收到的节点样本时间，仅在暂停时发布，不让每帧刷新提示。 */
+  pausedSampleAt: number;
+  /** WebSocket 是否可用；没有实时通道并不代表节点故障。 */
   realtimeConnected: boolean;
   /** 多站部署下有后端未返回数据。 */
   partial: boolean;
@@ -57,6 +61,7 @@ export interface HomeNodeSummary {
   online: boolean | null;
   /** 允许关机的节点（离线时算待机，见 utils/nodeStatus）；访客拿不到，恒为 false。 */
   standby: boolean;
+  bandwidthSampleAt: number;
   trafficUp: number;
   trafficDown: number;
   netUp: number;
@@ -289,9 +294,15 @@ function carryForwardTotals(next: NodeMetrics, previous: NodeMetrics): NodeMetri
   return { ...next, trafficUp, trafficDown, trafficUpMonthly, trafficDownMonthly, totalUp, totalDown };
 }
 
+function markUnconfirmed(metrics: NodeMetrics, previous?: NodeMetrics): NodeMetrics {
+  const lastKnownOnline = previous?.online ?? previous?.lastKnownOnline ?? metrics.lastKnownOnline;
+  return { ...metrics, online: null, lastKnownOnline };
+}
+
 function shallowEqualMetrics(a: NodeMetrics, b: NodeMetrics) {
   return (
     a.online === b.online &&
+    a.lastKnownOnline === b.lastKnownOnline &&
     a.cpuPct === b.cpuPct &&
     a.ramUsed === b.ramUsed &&
     a.ramTotal === b.ramTotal &&
@@ -470,6 +481,8 @@ let storeStatusSnapshot: StoreStatusSnapshot = {
   hydrated: false,
   nodeInfoError: false,
   realtimeConnected: false,
+  retryState: "idle",
+  pausedSampleAt: 0,
   partial: false,
   realtimeSessionExpired: false,
 };
@@ -582,7 +595,9 @@ function applyRawUpdates(
     const previous = state.metricsByUuid[uuid];
     if (!raw || !previous) continue;
 
-    const merged = carryForwardTotals(toNodeMetrics(raw, now, previous), previous);
+    const calculated = carryForwardTotals(toNodeMetrics(raw, now, previous), previous);
+    const merged = unconfirmedNodes.has(uuid) || calculated.online === null
+      ? markUnconfirmed(calculated, previous) : calculated;
     // 首页延迟条按上报滚动累积，不再查历史接口。
     recordPingSample(uuid, merged.updatedAt, merged.ping);
 
@@ -634,6 +649,12 @@ function applyRawUpdates(
 
 let hydrated = false;
 let nodeInfoError = false;
+let retryState: StoreStatusSnapshot["retryState"] = "idle";
+let pausedSampleAt = 0;
+// A re-opened socket is not itself evidence about a node. Keep unknown until an actual
+// snapshot or report confirms this node again.
+const unconfirmedNodes = new Set<string>();
+const bandwidthSamples = new Map<string, number>();
 let realtimeConnected = false;
 let partialSites = false;
 let syncPromise: Promise<void> | null = null;
@@ -646,6 +667,20 @@ let lastFullSyncAt = 0;
  */
 let onlineHold = false;
 let onlineHoldTimer: number | null = null;
+
+// Snapshots also carry control-plane metadata (renames, visibility, billing, etc.).
+// Accept that metadata independently, but never undo a newer probe report with an older list entry.
+function withFreshestSample(snapshot: CfsmServer, current: CfsmServer | undefined): CfsmServer {
+  if (!current || normalizeTimestamp(current.last_updated || current.timestamp) <= normalizeTimestamp(snapshot.last_updated || snapshot.timestamp)) return snapshot;
+  const next = { ...current } as Record<string, unknown>;
+  for (const key of ["name", "server_group", "tags", "price", "billing_cycle", "auto_renewal", "currency", "expire_date",
+    "traffic_limit", "traffic_calc_type", "reset_day", "report_interval", "is_hidden", "sort_order",
+    "offline_notify_disabled", "ping_nodes_enabled", "net_rx_monthly", "net_tx_monthly"]) {
+    if (key in snapshot) next[key] = snapshot[key];
+    else delete next[key];
+  }
+  return next as CfsmServer;
+}
 
 function sortServers(servers: CfsmServer[]) {
   return [...servers].sort((left, right) => left.sort_order - right.sort_order);
@@ -713,9 +748,10 @@ async function performServersSync() {
       signal: controller.signal,
       timeout: SERVERS_REQUEST_TIMEOUT_MS,
     });
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted || sessionExpired) return;
 
     const now = Date.now();
+    const failed = new Set(snapshot.failedBases);
     const { servers: snapshotServers, baseByServerId } = withUnreachableSiteServers(snapshot);
     const servers = sortServers(snapshotServers);
     const order = servers.map((server) => server.id);
@@ -735,15 +771,20 @@ async function performServersSync() {
 
     for (const server of servers) {
       const uuid = server.id;
-      rawByUuid[uuid] = server;
+      const freshestRaw = withFreshestSample(server, state.rawByUuid[uuid]);
+      rawByUuid[uuid] = freshestRaw;
 
-      const info = toNodeInfo(server);
+      const info = toNodeInfo(freshestRaw);
       const previousMeta = state.metaByUuid[uuid];
       const metaUnchanged = previousMeta != null && shallowEqualNodeInfo(previousMeta, info);
       metaByUuid[uuid] = metaUnchanged ? previousMeta : info;
       if (!metaUnchanged) touchedMeta.add(uuid);
 
       const previousMetrics = state.metricsByUuid[uuid];
+      const site = baseByServerId.get(uuid);
+      const fromSnapshot = site !== undefined && !failed.has(site);
+      if (fromSnapshot && freshestRaw === server) unconfirmedNodes.delete(uuid);
+      else if (!fromSnapshot && site !== undefined && !connectedBases.has(site)) unconfirmedNodes.add(uuid);
       // 列表接口自带最新指标，可直接作为实时值使用。
       const restMetrics = carryForwardTotals(
         toNodeMetrics(server, now, previousMetrics),
@@ -764,13 +805,11 @@ async function performServersSync() {
         previousMetrics && previousMetrics.updatedAt > restMetrics.updatedAt
           ? {
               ...previousMetrics,
-              online: restMetrics.online,
-              trafficUp: restMetrics.trafficUp,
-              trafficDown: restMetrics.trafficDown,
+              trafficUp: restMetrics.trafficUpMonthly > 0 ? restMetrics.trafficUpMonthly : previousMetrics.trafficUp,
+              trafficDown: restMetrics.trafficDownMonthly > 0 ? restMetrics.trafficDownMonthly : previousMetrics.trafficDown,
               trafficUpMonthly: restMetrics.trafficUpMonthly,
               trafficDownMonthly: restMetrics.trafficDownMonthly,
-              totalUp: restMetrics.totalUp,
-              totalDown: restMetrics.totalDown,
+
             }
           : trustSnapshotRate
             ? restMetrics
@@ -779,7 +818,11 @@ async function performServersSync() {
                 netUp: previousMetrics?.netUp ?? 0,
                 netDown: previousMetrics?.netDown ?? 0,
               };
-      const alignedMetrics = alignEmptyMetricsTotals(nextMetrics, info);
+      if (fromSnapshot && freshestRaw === server && trustSnapshotRate && restMetrics.updatedAt > 0 && restMetrics.updatedAt >= (bandwidthSamples.get(uuid) ?? 0)) {
+        bandwidthSamples.set(uuid, restMetrics.updatedAt);
+      }
+      const alignedMetrics = alignEmptyMetricsTotals(unconfirmedNodes.has(uuid) || nextMetrics.online === null
+        ? markUnconfirmed(nextMetrics, previousMetrics) : nextMetrics, info);
       if (!previousMetrics || !shallowEqualMetrics(previousMetrics, alignedMetrics)) {
         metricsByUuid[uuid] = alignedMetrics;
         touchedMetrics.add(uuid);
@@ -821,6 +864,8 @@ async function performServersSync() {
       if (!nextUuids.has(uuid)) {
         touchedMeta.add(uuid);
         touchedMetrics.add(uuid);
+        unconfirmedNodes.delete(uuid);
+        bandwidthSamples.delete(uuid);
       }
     }
 
@@ -1070,8 +1115,15 @@ function applyWsSamples(samples: WsSample[]) {
   for (const sample of samples) {
     const base = nextRawByUuid[sample.serverId];
     if (!base) continue;
+    const site = latestBaseByServerId.get(sample.serverId);
+    if (site != null && !connectedBases.has(site)) continue; // queued frame from before a disconnect
     const merged = mergeServerPatch(base, sample.data, sample.ts);
-    if (merged === base) continue;
+    const stamp = normalizeTimestamp(merged.last_updated || merged.timestamp);
+    if (stamp > 0 && now - stamp < ONLINE_THRESHOLD_MS) unconfirmedNodes.delete(sample.serverId);
+    if (stamp > 0 && (sample.data.net_in_speed != null || sample.data.net_out_speed != null)) {
+      bandwidthSamples.set(sample.serverId, stamp);
+    }
+    if (merged === base && state.metricsByUuid[sample.serverId]?.online !== null) continue;
     if (nextRawByUuid === state.rawByUuid) {
       nextRawByUuid = { ...state.rawByUuid };
     }
@@ -1113,12 +1165,17 @@ function refreshOnlineFlags() {
     const raw = state.rawByUuid[uuid];
     const metrics = state.metricsByUuid[uuid];
     if (!raw || !metrics) continue;
-    const online = isServerOnline(raw, now);
+    if (realtimeFocusUuid && uuid !== realtimeFocusUuid) continue;
+    const site = latestBaseByServerId.get(uuid);
+    if (site != null && !connectedBases.has(site) && now - connectionsCreatedAt >= WS_CONNECT_GRACE_MS) {
+      unconfirmedNodes.add(uuid);
+    }
+    const online = unconfirmedNodes.has(uuid) ? null : isServerOnline(raw, now);
     if (online === metrics.online) continue;
     if (nextMetricsByUuid === state.metricsByUuid) {
       nextMetricsByUuid = { ...state.metricsByUuid };
     }
-    nextMetricsByUuid[uuid] = { ...metrics, online };
+    nextMetricsByUuid[uuid] = online === null ? markUnconfirmed(metrics, metrics) : { ...metrics, online, lastKnownOnline: undefined };
     touched.push(uuid);
   }
 
@@ -1215,8 +1272,15 @@ function updateWsSubscriptions(baseByServerId: Map<string, string>) {
       createWsConnection(base, ids, {
         onBatch: enqueueWsSamples,
         onAvailabilityChange: (available) => {
+          if (realtimePaused() || !started || (!available && !connectionsByBase.has(base))) return;
           if (available) connectedBases.add(base);
-          else connectedBases.delete(base);
+          else {
+            connectedBases.delete(base);
+            for (const [id, site] of latestBaseByServerId) {
+              if (site === base && (!realtimeFocusUuid || realtimeFocusUuid === id)) unconfirmedNodes.add(id);
+            }
+            refreshOnlineFlags();
+          }
           setRealtimeConnected(connectedBases.size > 0);
         },
       }),
@@ -1225,8 +1289,8 @@ function updateWsSubscriptions(baseByServerId: Map<string, string>) {
 
   for (const [base, connection] of connectionsByBase) {
     if (idsByBase.has(base)) continue;
-    connection.close();
     connectionsByBase.delete(base);
+    connection.close();
     connectedBases.delete(base);
   }
   // 「单次连接」从建起第一条连接算起；一条都没有了就停表，下次建连重新计时。
@@ -1281,10 +1345,12 @@ function suspendRealtime() {
 async function syncSingleServer(uuid: string): Promise<void> {
   try {
     const server = await getServerDetail(uuid);
+    if (!started || realtimePaused() || realtimeFocusUuid !== uuid) return;
     const now = Date.now();
     const current = state.rawByUuid[uuid];
-    const merged = current ? mergeServerPatch(current, server as unknown as Record<string, unknown>) : server;
+    const merged = withFreshestSample(server, current);
     const nextRawByUuid = { ...state.rawByUuid, [uuid]: merged };
+    if (merged === server) unconfirmedNodes.delete(uuid);
     const applied = applyRawUpdates(nextRawByUuid, new Set([uuid]), now);
     commit({
       ...state,
@@ -1382,6 +1448,8 @@ export function setRealtimeHostPaused(paused: boolean) {
 function expireRealtimeSession() {
   sessionTimer = null;
   if (sessionLimitMs <= 0 || sessionExpired || connectionsByBase.size === 0) return;
+  pausedSampleAt = realtimeFocusUuid ? state.metricsByUuid[realtimeFocusUuid]?.updatedAt ?? 0
+    : Object.values(state.metricsByUuid).reduce((latest, metrics) => Math.max(latest, metrics.updatedAt), 0);
   sessionExpired = true;
   suspendRealtime();
 }
@@ -1447,20 +1515,46 @@ function bootstrap(): Promise<void> {
 let bootstrapAttempts = 0;
 let bootstrapRetryTimer: number | null = null;
 
+function setRetryState(next: StoreStatusSnapshot["retryState"]) {
+  if (next !== retryState) {
+    retryState = next;
+    commit(state, { storeStatus: true });
+  }
+}
+
+/** Only explicit user action replenishes the initial retry budget. Never resumes a paused session. */
+export async function retryNodeSync(): Promise<void> {
+  if (!started || realtimePaused() || bootstrapPromise || syncPromise) return;
+  if (bootstrapRetryTimer != null) window.clearTimeout(bootstrapRetryTimer);
+  bootstrapRetryTimer = null;
+  bootstrapAttempts = 0;
+  // A socket that exhausted its own reconnect budget needs an explicit new connection too.
+  for (const [base, connection] of connectionsByBase) {
+    if (!connectedBases.has(base)) {
+      connectionsByBase.delete(base);
+      connection.close();
+    }
+  }
+  await bootstrap();
+}
+
 async function runBootstrap() {
+  setRetryState("loading");
   try {
     await syncServers();
     bootstrapAttempts = 0;
+    setRetryState("idle");
   } catch {
     bootstrapAttempts += 1;
     // 失败时最多有限指数退避重试 3 次，避免无限制打后端 D1
     if (bootstrapAttempts <= 3 && started && !hydrated) {
+      setRetryState("waiting");
       const delay = Math.min(10000, 2000 * 2 ** (bootstrapAttempts - 1));
       bootstrapRetryTimer = window.setTimeout(() => {
         bootstrapRetryTimer = null;
         if (started && !hydrated) void bootstrap();
       }, delay);
-    }
+    } else setRetryState("exhausted");
   }
 }
 
@@ -1475,11 +1569,11 @@ function ensureStarted() {
 
   ensureScrollTrackingStarted();
   // Hub 在 store 起来之前就说了 leave：首屏照常取一次快照，但不建连接、不重算在线，等 enter。
-  if (hostPaused) onlineHold = true;
+  if (hostPaused || sessionExpired) onlineHold = true;
   document.addEventListener("visibilitychange", handleVisibilityChange);
   // 在后台标签页里打开（比如中键新开）时不会触发 visibilitychange，照样开始计缓冲期。
   if (document.hidden) handleVisibilityChange();
-  void bootstrap();
+  if (!sessionExpired) void bootstrap();
 
   // 官方规范铁律：/api/servers 禁止任何 setInterval 轮询！
   // 离线判定纯前端由 onlineTimer 在本地内存根据 (Date.now() - last_updated) < 5 分钟计算。
@@ -1508,6 +1602,7 @@ export function retainStore() {
 }
 
 function stopStore() {
+  started = false;
   if (stopTimer != null) {
     window.clearTimeout(stopTimer);
     stopTimer = null;
@@ -1524,12 +1619,13 @@ function stopStore() {
   if (hiddenPauseTimer != null) window.clearTimeout(hiddenPauseTimer);
   hiddenPauseTimer = null;
   hiddenPaused = false;
-  sessionExpired = false;
   // Hub 的离开状态属于宿主、不随 store 重启清掉；缓冲期内停掉的就当已经离开。
   if (clearHostLeaveTimer()) hostPaused = true;
   releaseOnlineHold();
-  lastFullSyncAt = 0;
-  latestBaseByServerId = new Map();
+  if (!sessionExpired) {
+    lastFullSyncAt = 0;
+    latestBaseByServerId = new Map();
+  }
   if (onlineTimer != null) {
     window.clearInterval(onlineTimer);
   }
@@ -1544,10 +1640,17 @@ function stopStore() {
   }
   scrollActive = false;
   refreshDeferredWhileScrolling = false;
-  hydrated = false;
-  nodeInfoError = false;
-  partialSites = false;
-  started = false;
+  // Browsing a non-monitor route releases all retainers. It is not consent to restart
+  // streaming: keep the paused snapshot and prompt until an explicit resume.
+  if (!sessionExpired) {
+    hydrated = false;
+    nodeInfoError = false;
+    partialSites = false;
+    pausedSampleAt = 0;
+    bandwidthSamples.clear();
+    unconfirmedNodes.clear();
+  }
+  retryState = "idle";
   bootstrapAttempts = 0;
 }
 
@@ -1617,6 +1720,8 @@ export function getStoreStatusSnapshot(): StoreStatusSnapshot {
     storeStatusSnapshot.nodeInfoError === nodeInfoError &&
     storeStatusSnapshot.realtimeConnected === realtimeConnected &&
     storeStatusSnapshot.partial === partialSites &&
+    storeStatusSnapshot.retryState === retryState &&
+    storeStatusSnapshot.pausedSampleAt === pausedSampleAt &&
     storeStatusSnapshot.realtimeSessionExpired === sessionExpired
   ) {
     return storeStatusSnapshot;
@@ -1627,6 +1732,7 @@ export function getStoreStatusSnapshot(): StoreStatusSnapshot {
     nodeInfoError,
     realtimeConnected,
     partial: partialSites,
+    retryState, pausedSampleAt,
     realtimeSessionExpired: sessionExpired,
   };
   return storeStatusSnapshot;
@@ -1689,8 +1795,8 @@ export function getHomeNodeSummariesSnapshot(): HomeNodeSummary[] {
       // 但「实时带宽」总览、带宽评级与带宽排序都是当下口径：节点不再上报就按 0 计，
       // 和实时流量迷你图（updateTrafficTrendSeries 掉线即清空）保持一致，否则一台
       // 死节点会把最后一刻的带宽一直算进总量。累计流量另说，见下。
-      const realtimeNetUp = online === false ? 0 : metrics?.netUp ?? 0;
-      const realtimeNetDown = online === false ? 0 : metrics?.netDown ?? 0;
+      const realtimeNetUp = online !== true ? 0 : metrics?.netUp ?? 0;
+      const realtimeNetDown = online !== true ? 0 : metrics?.netDown ?? 0;
       return {
         uuid,
         group: String(meta.group || "").trim(),
@@ -1699,6 +1805,7 @@ export function getHomeNodeSummariesSnapshot(): HomeNodeSummary[] {
         weight: meta.weight,
         online,
         standby: meta.standby === true,
+        bandwidthSampleAt: online === true ? bandwidthSamples.get(uuid) ?? 0 : 0,
         // 首页总览与排序看的是"累计流量"，用探针生命周期的总量；
         // 按周期重置的配额进度另用 trafficUpMonthly / trafficDownMonthly。
         trafficUp: metrics?.trafficUp ?? 0,
@@ -1729,6 +1836,7 @@ export function getHomeNodeSummariesSnapshot(): HomeNodeSummary[] {
         prev.weight === item.weight &&
         prev.online === item.online &&
         prev.standby === item.standby &&
+        prev.bandwidthSampleAt === item.bandwidthSampleAt &&
         prev.trafficUp === item.trafficUp &&
         prev.trafficDown === item.trafficDown &&
         prev.netUp === item.netUp &&

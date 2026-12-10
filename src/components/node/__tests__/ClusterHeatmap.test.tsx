@@ -12,6 +12,7 @@ function createMockNode(overrides: Partial<HomeNodeSummary> = {}): HomeNodeSumma
     weight: 0,
     online: true,
     standby: false,
+    bandwidthSampleAt: 0,
     trafficUp: 100,
     trafficDown: 200,
     netUp: 1024,

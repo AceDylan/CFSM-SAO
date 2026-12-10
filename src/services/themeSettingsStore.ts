@@ -3,14 +3,8 @@ import type { ThemeSettings } from "@/types/cfsm";
 /**
  * 主题设置的本地存储。
  *
- * CF-Server-Monitor 的第三方主题不允许调用管理端接口，`/api/config` 里的 `theme_options`
- * 对主题是只读的。因此这里把用户在主题内的调整存到浏览器本地：
- *
- *   默认值  ←  后端 theme_options  ←  本地覆盖
- *
- * 站长要给所有访客统一预设，就在后台外观设置的「主题自定义配置」里写 JSON；
- * 访客自己的调整只影响自己这台设备。登录站长的改动也先落在这里，随后自动同步到后端再清掉
- * （见 useSiteThemeOptions 的 startSiteThemeAutoSync）。
+ * 调整先落本机；登录站长后，通过站点写入接口同步实际编辑的项。已确认的键才从
+ * 本机移除，未发布或发生冲突的改动保留。读取优先级：本机覆盖 > 站点预设 > 主题默认。
  */
 
 const STORAGE_KEY = "cfsm-luminaplus:theme-settings";
@@ -20,7 +14,8 @@ type Listener = () => void;
 const listeners = new Set<Listener>();
 // 只在「用户改了设置」时通知（保存），重置、别的标签页回流都不算 —— 登录站长的自动同步只跟这个走，
 // 否则同步成功后清本机那一下又会触发下一轮同步。
-const editListeners = new Set<Listener>();
+type EditListener = (before: Record<string, unknown>, after: Record<string, unknown>) => void;
+const editListeners = new Set<EditListener>();
 let cache: Record<string, unknown> | null = null;
 
 function readStorage(): Record<string, unknown> {
@@ -50,6 +45,13 @@ export function getLocalThemeSettings(): Record<string, unknown> {
 export function saveLocalThemeSettings(
   settings: ThemeSettings & Record<string, unknown>,
 ): void {
+  const before = readStorage();
+  persistLocalSettings(settings);
+  for (const listener of editListeners) listener(before, readStorage());
+}
+
+/** 同步完成只清本次已确认的键，不触发下一轮发布。 */
+export function persistLocalSettings(settings: Record<string, unknown>): void {
   cache = { ...settings };
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
@@ -58,7 +60,6 @@ export function saveLocalThemeSettings(
     console.warn("[LuminaPlus] 主题设置无法写入本地存储", error);
   }
   emit();
-  for (const listener of editListeners) listener();
 }
 
 export function resetLocalThemeSettings(): void {
@@ -79,7 +80,7 @@ export function subscribeLocalThemeSettings(listener: Listener): () => void {
 }
 
 /** 用户改了本机设置（见 editListeners）。 */
-export function subscribeLocalThemeSettingsEdits(listener: Listener): () => void {
+export function subscribeLocalThemeSettingsEdits(listener: EditListener): () => void {
   editListeners.add(listener);
   return () => {
     editListeners.delete(listener);

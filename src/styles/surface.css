@@ -2088,6 +2088,10 @@
   font-family: var(--font-sans);
 }
 
+.instance-uplot-wrap .u-over {
+  touch-action: pan-y pinch-zoom;
+}
+
 .instance-uplot-wrap .u-title,
 .instance-uplot-wrap .u-legend {
   display: none;
@@ -2342,3 +2346,10 @@
     display: none;
   }
 }
+
+.node-sync-notice { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem; padding:.75rem 1rem; margin-block:.5rem; border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:.6rem; background:var(--surface); }
+.node-sync-notice p, .realtime-session-prompt.is-compact small { display:block; color:var(--text-secondary); font-size:.8rem; }
+.realtime-session-prompt { position:fixed; z-index:80; inset-inline-start:1rem; inset-block-end:max(1rem,env(safe-area-inset-bottom)); display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; padding:.8rem 1rem; border:1px solid var(--border-subtle); border-radius:.75rem; background:var(--bg-card); color:var(--text-primary); box-shadow:0 .2rem .85rem #0003; max-width:calc(100% - 2rem); }
+.realtime-session-prompt-actions { display:flex; gap:.6rem; }
+.realtime-session-prompt-button { min-height:2.5rem; padding:.3rem .65rem; }
+.realtime-session-prompt.is-compact { width:fit-content; max-width:calc(100% - 2rem); align-items:center; }

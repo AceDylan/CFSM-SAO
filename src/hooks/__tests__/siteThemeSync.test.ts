@@ -2,6 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getSiteThemeSyncStatus,
+  canUndoNodePingPublish,
+  undoNodePingPublish,
+  publishNodePingLines,
+  resolveSiteThemeConflict,
+  SiteThemeConflict,
   hasUnsyncedLocalChanges,
   resetSiteThemeSyncForTest,
   retrySiteThemeSync,
@@ -70,6 +75,7 @@ beforeEach(() => {
   queryClient.clear();
   mocks.saveThemeOptions.mockReset();
   mocks.getPublic.mockReset();
+  mocks.getPublic.mockImplementation(async () => ({ theme_settings: siteSettings() }));
   window.localStorage.setItem("jwt_token", "token");
   seedConfig();
 });
@@ -104,17 +110,42 @@ describe("登录站长的改动自动同步到后端", () => {
     expect(getSiteThemeSyncStatus().phase).toBe("synced");
   });
 
-  it("卡片上换线路也同步，换过的行并进站点配置", async () => {
+  it("换线、编辑别的主题设置都不会发布本机预览；显式发布只动选中的节点", async () => {
     acceptWrites();
     seedConfig({ enableHomepageMultiPing: true, homepageMultiPingTaskIds: [1, 2, 3] });
     stop = startSiteThemeAutoSync();
-
     setPingLineOverrides("node-a", { "0": 4 });
+    setPingLineOverrides("node-b", { "0": 4 });
     await flushDebounce();
+    expect(mocks.saveThemeOptions).not.toHaveBeenCalled();
+    saveLocalThemeSettings({ desktopNodeViewMode: "compact" });
+    await flushDebounce();
+    expect(siteSettings()?.homepagePingLineOverrides).toBeUndefined();
+    publishNodePingLines("node-a");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(siteSettings()?.homepagePingLineOverrides).toEqual({ "node-a": { "0": 4 } });
+    expect(getAllPingLineOverrides()).toEqual({ "node-b": { "0": 4 } });
+    publishNodePingLines("node-a", true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(siteSettings()?.homepagePingLineOverrides).toEqual({});
+    expect(getAllPingLineOverrides()).toEqual({ "node-b": { "0": 4 } });
+  });
 
-    expect(mocks.saveThemeOptions).toHaveBeenCalledTimes(1);
-    expect(siteSettings()).toMatchObject({ homepagePingLineOverrides: { "node-a": { "0": 4 } } });
-    expect(getAllPingLineOverrides()).toEqual({});
+  it("撤销发布恢复之前的逐节点线路，而不是一律归零；保留随后本机预览", async () => {
+    acceptWrites();
+    seedConfig({ homepageMultiPingTaskIds: [1, 2, 3], homepagePingLineOverrides: { a: { "0": 4 } } });
+    stop = startSiteThemeAutoSync();
+    setPingLineOverrides("a", { "0": 5 });
+    publishNodePingLines("a");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(siteSettings()?.homepagePingLineOverrides).toEqual({ a: { "0": 5 } });
+    expect(canUndoNodePingPublish("a")).toBe(true);
+    setPingLineOverrides("a", { "0": 6 });
+    undoNodePingPublish("a");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(siteSettings()?.homepagePingLineOverrides).toEqual({ a: { "0": 4 } });
+    expect(getAllPingLineOverrides()).toEqual({ a: { "0": 6 } });
+    expect(canUndoNodePingPublish("a")).toBe(false);
   });
 
   it("未登录的访客只存本机，不发请求", async () => {
@@ -211,16 +242,90 @@ describe("登录站长的改动自动同步到后端", () => {
     expect(getSiteThemeSyncStatus().phase).toBe("synced");
   });
 
-  it("上次没同步上的改动，下次打开接着发", async () => {
+  it("没有编辑基线的旧版 pending 标志不发布旧草稿；下次无关更改也不携带它", async () => {
     acceptWrites();
     saveLocalThemeSettings({ desktopNodeViewMode: "compact" });
     window.localStorage.setItem(PENDING_KEY, "1");
-
     stop = startSiteThemeAutoSync();
     await flushDebounce();
+    expect(mocks.saveThemeOptions).not.toHaveBeenCalled();
+    saveLocalThemeSettings({ ...getLocalThemeSettings(), mobileNodeViewMode: "mini" });
+    await flushDebounce();
+    expect(mocks.saveThemeOptions.mock.calls[0][0]).toEqual({ mobileNodeViewMode: "mini" });
+    expect(getLocalThemeSettings()).toEqual({ desktopNodeViewMode: "compact" });
+  });
 
-    expect(mocks.saveThemeOptions).toHaveBeenCalledTimes(1);
+  it("读取最新配置，仅写入用户实际更改的键，保留服务端新增/未知配置", async () => {
+    acceptWrites();
+    seedConfig({ desktopNodeViewMode: "large", futureKey: "old", homeSortField: "uptime" });
+    mocks.getPublic.mockResolvedValue({ theme_settings: { desktopNodeViewMode: "large", futureKey: { nested: "new" }, homeSortField: "price" } });
+    stop = startSiteThemeAutoSync();
+    saveLocalThemeSettings({ desktopNodeViewMode: "compact" });
+    await flushDebounce();
+    expect(mocks.getPublic).toHaveBeenCalledWith({ fresh: true });
+    expect(mocks.saveThemeOptions.mock.calls[0][0]).toEqual({ desktopNodeViewMode: "compact", futureKey: { nested: "new" }, homeSortField: "price" });
+  });
+
+  it("同一项有冲突先保留草稿；仅对用户确认时所见版本重新合并", async () => {
+    acceptWrites();
+    seedConfig({ desktopNodeViewMode: "large" });
+    stop = startSiteThemeAutoSync();
+    saveLocalThemeSettings({ desktopNodeViewMode: "compact" });
+    mocks.getPublic.mockResolvedValue({ theme_settings: { desktopNodeViewMode: "list", futureKey: "preserved" } });
+    await flushDebounce();
+    expect(getSiteThemeSyncStatus().error).toBeInstanceOf(SiteThemeConflict);
+    expect(mocks.saveThemeOptions).not.toHaveBeenCalled();
+    expect(getLocalThemeSettings()).toEqual({ desktopNodeViewMode: "compact" });
+    resolveSiteThemeConflict(true);
+    mocks.getPublic.mockResolvedValue({ theme_settings: { desktopNodeViewMode: "mini", futureKey: "preserved" } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getSiteThemeSyncStatus().error).toBeInstanceOf(SiteThemeConflict);
+    expect(mocks.saveThemeOptions).not.toHaveBeenCalled();
+    resolveSiteThemeConflict(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.saveThemeOptions.mock.calls[0][0]).toEqual({ desktopNodeViewMode: "compact", futureKey: "preserved" });
     expect(getLocalThemeSettings()).toEqual({});
+  });
+
+  it("采用冲突的站点值不丢其余有意改动", async () => {
+    acceptWrites();
+    seedConfig({ desktopNodeViewMode: "large" });
+    stop = startSiteThemeAutoSync();
+    saveLocalThemeSettings({ desktopNodeViewMode: "compact", mobileNodeViewMode: "mini" });
+    mocks.getPublic.mockResolvedValue({ theme_settings: { desktopNodeViewMode: "mini", unknownKey: 17 } });
+    await flushDebounce();
+    resolveSiteThemeConflict(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.saveThemeOptions.mock.calls[0][0]).toEqual({ desktopNodeViewMode: "mini", mobileNodeViewMode: "mini", unknownKey: 17 });
+    expect(getLocalThemeSettings()).toEqual({});
+  });
+
+  it("重新打开时带着当初编辑基线恢复；已在其他设备改过时不会自动覆盖", async () => {
+    acceptWrites();
+    seedConfig({ desktopNodeViewMode: "large" });
+    stop = startSiteThemeAutoSync();
+    saveLocalThemeSettings({ desktopNodeViewMode: "compact" });
+    const journal = window.localStorage.getItem(PENDING_KEY)!;
+    stop();
+    resetSiteThemeSyncForTest();
+    window.localStorage.setItem(PENDING_KEY, journal);
+    mocks.getPublic.mockResolvedValue({ theme_settings: { desktopNodeViewMode: "mini" } });
+    stop = startSiteThemeAutoSync();
+    await flushDebounce();
+    expect(getSiteThemeSyncStatus().error).toBeInstanceOf(SiteThemeConflict);
+    expect(mocks.saveThemeOptions).not.toHaveBeenCalled();
+    expect(getLocalThemeSettings()).toEqual({ desktopNodeViewMode: "compact" });
+  });
+  it("最近写入后读到旧副本：不以旧值覆盖已确认的其它项", async () => {
+    acceptWrites(); stop = startSiteThemeAutoSync();
+    saveLocalThemeSettings({ desktopNodeViewMode: "compact" });
+    await flushDebounce();
+    mocks.getPublic.mockResolvedValue({ theme_settings: {} });
+    saveLocalThemeSettings({ mobileNodeViewMode: "mini" });
+    await flushDebounce();
+    expect(mocks.saveThemeOptions).toHaveBeenCalledTimes(1);
+    expect(getSiteThemeSyncStatus().phase).toBe("error");
+    expect(getLocalThemeSettings()).toEqual({ mobileNodeViewMode: "mini" });
   });
 
   it("本机只有自动同步上线前存的旧设置时，打开页面不往后端推", async () => {

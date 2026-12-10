@@ -240,13 +240,13 @@ function getChartTooltipPosition({
  *
  * uPlot 只绑鼠标事件，手指划过画布不会触发 mousemove（浏览器只在点按抬起后补一次
  * 合成事件），所以移动端的辅助线是钉死的、拖不动。这里把 touch 事件直接翻成
- * `setCursor`。配套的 `.u-over { touch-action: pan-y }` 让纵向滑动照常滚页面，
- * 横向拖动才归我们；接管期间 `preventDefault` 防止浏览器再把它当成滚动。
- *
- * 抬手不清游标：手指一离开就把数值收走，等于没法读。停在原处直到下一次触摸。
+ * `setCursor`。只接管单指横拖；纵滑滚页、双指缩放仍归浏览器。点按在抬手时取值，
+ * 这样从图上开始滚页也不会误换游标。横拖或点按结束后保留读数。
  */
 function bindTouchCursor(u: uPlot): () => void {
   const over = u.over;
+  const slop = 6; // CSS px; below this, a small finger wobble is still a tap.
+  let gesture: { id: number; x: number; y: number; axis: "pending" | "x" | "y" } | null = null;
   const apply = (touch: Touch) => {
     const rect = over.getBoundingClientRect();
     u.setCursor({
@@ -254,21 +254,48 @@ function bindTouchCursor(u: uPlot): () => void {
       top: clamp(touch.clientY - rect.top, 0, rect.height),
     });
   };
+  const reset = () => { gesture = null; };
   const onStart = (event: TouchEvent) => {
     const touch = event.touches[0];
-    if (touch) apply(touch);
+    gesture = event.touches.length === 1 && touch
+      ? { id: touch.identifier, x: touch.clientX, y: touch.clientY, axis: "pending" }
+      : null;
   };
   const onMove = (event: TouchEvent) => {
     const touch = event.touches[0];
-    if (!touch) return;
+    if (!gesture || !touch || event.touches.length !== 1 || touch.identifier !== gesture.id) {
+      reset();
+      return;
+    }
+    if (gesture.axis === "pending") {
+      const dx = Math.abs(touch.clientX - gesture.x);
+      const dy = Math.abs(touch.clientY - gesture.y);
+      if (Math.max(dx, dy) < slop) return;
+      gesture.axis = dx > dy ? "x" : "y";
+    }
+    if (gesture.axis !== "x") return;
     if (event.cancelable) event.preventDefault();
     apply(touch);
   };
+  const onEnd = (event: TouchEvent) => {
+    const touch = event.changedTouches[0];
+    if (gesture?.axis === "pending" && event.touches.length === 0 && touch &&
+        touch.identifier === gesture.id &&
+        Math.max(Math.abs(touch.clientX - gesture.x), Math.abs(touch.clientY - gesture.y)) < slop) {
+      apply(touch);
+    }
+    reset();
+  };
   over.addEventListener("touchstart", onStart, { passive: true });
   over.addEventListener("touchmove", onMove, { passive: false });
+  over.addEventListener("touchend", onEnd, { passive: true });
+  over.addEventListener("touchcancel", reset, { passive: true });
   return () => {
+    reset();
     over.removeEventListener("touchstart", onStart);
     over.removeEventListener("touchmove", onMove);
+    over.removeEventListener("touchend", onEnd);
+    over.removeEventListener("touchcancel", reset);
   };
 }
 

@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { FleetNodeLink as Link } from "@/hooks/useFleetNavigation";
 import {
   ArrowDown,
   ArrowUp,
@@ -17,6 +17,8 @@ import {
   Unplug,
 } from "lucide-react";
 import { clsx } from "clsx";
+import { NodeStatusBadge } from "./NodeStatusBadge";
+import type { NodeStatus } from "@/utils/nodeStatus";
 import { Flag } from "@/components/ui/Flag";
 import { OsLogo } from "@/components/ui/OsLogo";
 import { useNodeCardModel } from "@/hooks/useNodeCardModel";
@@ -350,9 +352,11 @@ function CompactHealthItem({
 function CompactNodeHeader({
   node,
   osName,
+  status,
 }: {
   node: CompactNode;
   osName: string;
+  status: NodeStatus;
 }) {
   const detailLabels = nodeDetailLinkLabels(node.name, osName);
   return (
@@ -367,6 +371,7 @@ function CompactNodeHeader({
           >
             {node.name}
           </Link>
+          <NodeStatusBadge status={status} />
         </div>
       </div>
       <div className="compact-node-actions">
@@ -743,6 +748,7 @@ export const CompactNodeCard = memo(function CompactNodeCard({
     downRate,
     isOffline,
     isStandby,
+    status,
     latencyColor,
     lossColor,
     loadFraction,
@@ -767,6 +773,7 @@ export const CompactNodeCard = memo(function CompactNodeCard({
       <CompactNodeHeader
         node={node}
         osName={osName}
+        status={status}
       />
       <CompactNodeChips subtitle={subtitle} tags={footerTags} ipv4={node.ipv4} ipv6={node.ipv6} />
       <CompactNodeVitals node={node} loadFraction={loadFraction} />

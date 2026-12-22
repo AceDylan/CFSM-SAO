@@ -110,7 +110,7 @@ function applyResolvedAppearance(resolvedAppearance: ResolvedAppearance) {
   root.dataset.appearance = resolvedAppearance;
   root.style.colorScheme = resolvedAppearance;
   const isDark = resolvedAppearance === "dark";
-  const color = isDark ? "#09090b" : "#f4f5f7";
+  const color = isDark ? "#09090b" : "#f5f7fc";
 
   root.style.backgroundColor = color;
   if (document.body) {

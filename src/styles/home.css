@@ -79,7 +79,7 @@
   z-index: 40;
   width: 100%;
   border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-  background: #f4f5f7;
+  background: var(--bg-0);
   padding-top: env(safe-area-inset-top, 0px);
   transition: border-color 160ms ease, background 160ms ease;
 }
@@ -103,9 +103,9 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
-  border: 1px solid rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--border-subtle);
   border-radius: 22px;
-  background: var(--surface-elev, #eaecf0);
+  background: rgba(255, 255, 255, 0.6);
   padding: clamp(14px, 2vw, 24px);
   margin-bottom: 40px;
   box-shadow: none;
@@ -335,12 +335,12 @@
   flex-direction: column;
   justify-content: space-between;
   border-radius: 14px;
-  border: 1px solid rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--border);
   background: #ffffff;
   padding: 13px 15px;
   min-height: 96px;
   height: 100%;
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.02);
+  box-shadow: var(--card-shadow);
   transition: all 180ms ease;
 }
 
@@ -351,8 +351,8 @@
 }
 
 .mao-stat-card:hover {
-  border-color: rgba(0, 0, 0, 0.12);
-  box-shadow: 0 4px 14px -3px rgba(0, 0, 0, 0.06);
+  border-color: var(--border-strong);
+  box-shadow: var(--card-shadow-hover);
   transform: translateY(-1px);
 }
 
@@ -559,11 +559,11 @@
   flex-direction: column;
   justify-content: space-between;
   border-radius: 16px;
-  border: 1px solid rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--border);
   background: #ffffff;
   padding: clamp(14px, 1.8vw, 18px);
   gap: 14px;
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.02);
+  box-shadow: var(--card-shadow);
   transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
 }
 
@@ -696,7 +696,7 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
   flex-direction: column;
   gap: 7px;
   border-radius: 12px;
-  background: #f9fafb;
+  background: #f8f9fc;
   border: 1px solid rgba(0, 0, 0, 0.05);
   padding: 11px 13px;
 }
@@ -1840,7 +1840,7 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
   flex-direction: column;
   gap: 4px;
   border-radius: 12px;
-  background: #f9fafb;
+  background: #f8f9fc;
   border: 1px solid rgba(0, 0, 0, 0.05);
   padding: 8px 10px 4px;
   min-width: 0;
@@ -2043,9 +2043,9 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
 .mao-cluster-card {
   display: flex;
   flex-direction: column;
-  border: 1px solid rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--border-subtle);
   border-radius: 22px;
-  background: var(--surface-elev, #eaecf0);
+  background: rgba(255, 255, 255, 0.6);
   padding: clamp(16px, 2vw, 24px);
   margin-bottom: 8px;
   box-shadow: none;
@@ -3875,16 +3875,29 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
 /* 内嵌时首页顶部的星核：同 Hub 首页反应堆一套刻度环，也是光圈接力的起落点。
    触屏只留一条光弧在转、不加滤镜（手机浏览器合成层显存有限，Hub 在那里也不画反应堆本体）。 */
 .hub-core {
-  --hub-core-cyan: #0891b2;
-  --hub-core-violet: #7c3aed;
+  --hub-core-cyan: #2f5be0;
+  --hub-core-violet: #6a5be8;
   --hub-core-magenta: #db2777;
-  --hub-core-glow: rgb(8 145 178 / 0.28);
-  --hub-core-text: #0b3a46;
+  --hub-core-glow: rgb(79 123 240 / 0.2);
+  --hub-core-text: #1b2f7a;
   position: relative;
   width: clamp(168px, 17vw, 228px);
   aspect-ratio: 1;
   margin: 0 auto 6px;
   pointer-events: none;
+}
+
+/* 弧线渐变在 SVG 里写的是深色用的霓虹色；浅色收成蓝 → 靛一个色系。 */
+:root:not([data-appearance="dark"]) .hub-core stop:nth-child(1) {
+  stop-color: #2f5be0;
+}
+
+:root:not([data-appearance="dark"]) .hub-core stop:nth-child(2) {
+  stop-color: #6a5be8;
+}
+
+:root:not([data-appearance="dark"]) .hub-core stop:nth-child(3) {
+  stop-color: #b3a6fa;
 }
 
 :root[data-appearance="dark"] .hub-core {
@@ -4190,7 +4203,7 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
   min-width: 0;
   border-radius: 10px;
   border: 1px solid rgba(0, 0, 0, 0.05);
-  background: #f9fafb;
+  background: #f8f9fc;
 }
 
 :root[data-appearance="dark"] .domain-watch-row {

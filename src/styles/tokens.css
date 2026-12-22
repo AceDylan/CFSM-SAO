@@ -5,29 +5,33 @@
    重新声明 token、把写在 <html> 上的自定义配色覆盖给“盖住”（大卡文字/图标曾因此不生效）。 */
 :root,
 :root[data-appearance="light"] {
-  --bg-0: #f4f5f7;
-  --surface-bg: #f4f5f7;
+  /* 浅色「瓷白」：冷白底、实白卡片、发丝边 + 轻阴影，和 Bookmark Hub、聊天、笔记、网关的浅色同一组值。 */
+  --bg-0: #f5f7fc;
+  --surface-bg: #f5f7fc;
 
   --surface: #ffffff;
-  --surface-elev: #eaecf0;
-  --surface-sunken: #f4f5f7;
+  --surface-elev: #f1f4fa;
+  --surface-sunken: #f5f7fc;
 
-  --border: rgba(24, 24, 27, 0.08);
-  --border-subtle: rgba(24, 24, 27, 0.05);
-  --border-strong: rgba(24, 24, 27, 0.14);
-  --hairline: rgba(24, 24, 27, 0.07);
+  --border: rgba(22, 34, 66, 0.09);
+  --border-subtle: rgba(22, 34, 66, 0.06);
+  --border-strong: rgba(22, 34, 66, 0.16);
+  --hairline: rgba(22, 34, 66, 0.08);
 
-  --text-primary: #18181b;
-  --text-secondary: #52525b;
-  --text-tertiary: #71717a;
+  --card-shadow: 0 1px 2px rgba(18, 28, 60, 0.04), 0 8px 24px -12px rgba(18, 28, 60, 0.12);
+  --card-shadow-hover: 0 1px 2px rgba(18, 28, 60, 0.05), 0 16px 34px -14px rgba(18, 28, 60, 0.18);
+
+  --text-primary: #15171e;
+  --text-secondary: #434a5c;
+  --text-tertiary: #626a7e;
   --text-on-strong: #ffffff;
 
-  --fill-secondary: rgba(24, 24, 27, 0.08);
-  --fill-tertiary: rgba(24, 24, 27, 0.04);
+  --fill-secondary: rgba(22, 34, 66, 0.07);
+  --fill-tertiary: rgba(22, 34, 66, 0.035);
 
-  --hover-bg: #f4f4f5;
+  --hover-bg: #f1f4fa;
 
-  --progress-bg: #e4e4e7;
+  --progress-bg: #e6eaf3;
   --progress-cpu: #3b82f6;
   --progress-memory: #8b5cf6;
   --progress-swap: #6366f1;

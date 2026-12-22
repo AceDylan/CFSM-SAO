@@ -4,10 +4,10 @@
 .mini-node-card {
   position: relative;
   background: #ffffff;
-  border: 1px solid rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--border);
   border-radius: 14px;
   content-visibility: auto;
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.02);
+  box-shadow: var(--card-shadow);
   overflow: hidden;
   transition:
     border-color 180ms ease,
@@ -37,9 +37,9 @@
 .server-card:hover,
 .compact-node-card:hover,
 .mini-node-card:hover {
-  border-color: rgba(0, 0, 0, 0.14);
+  border-color: var(--border-strong);
   background: #ffffff;
-  box-shadow: 0 10px 24px -6px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--card-shadow-hover);
   transform: translateY(-2px);
 }
 

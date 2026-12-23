@@ -14,7 +14,7 @@ interface PrefsState {
 }
 
 const DEFAULTS: PrefsState = {
-  appearance: "system",
+  appearance: "dark",
   resolvedAppearance: "dark",
 };
 

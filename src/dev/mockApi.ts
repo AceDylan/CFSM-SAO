@@ -887,10 +887,10 @@ const BASE_SERVERS: MockServer[] = [
 function getMockServers(): MockServer[] {
   if (typeof window === "undefined") return BASE_SERVERS;
   const params = new URLSearchParams(window.location.search);
-  const targetCount = Number(params.get("nodes"));
-  if (!targetCount) {
-    return BASE_SERVERS;
-  }
+  const rawCount = params.get("nodes");
+  if (rawCount === null || !/^\d+$/.test(rawCount)) return BASE_SERVERS;
+  const targetCount = Number(rawCount);
+  if (!Number.isSafeInteger(targetCount)) return BASE_SERVERS;
   if (targetCount < BASE_SERVERS.length) {
     return BASE_SERVERS.slice(0, targetCount);
   }

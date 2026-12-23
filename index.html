@@ -119,6 +119,27 @@
             setMeta('meta[name="twitter:description"]', cachedDesc.trim());
           }
         } catch {}
+        // 与 hubEmbed.ts 的首页判断和初始主题保持一致，在首帧前选好骨架。
+        const { search, hash } = window.location;
+        const query = new URLSearchParams(search);
+        const hashQuery = new URLSearchParams(hash.includes("?") ? hash.slice(hash.indexOf("?")) : "");
+        const showHome = /^#?\/?(\?|$)/.test(hash)
+          && query.get("view") !== "theme-manage"
+          && hashQuery.get("view") !== "theme-manage";
+        document.documentElement.dataset.boot = showHome ? "home" : "plain";
+
+        const readHubTheme = () => {
+          if (window.parent === window) return null;
+          document.documentElement.dataset.embed = "hub";
+          const theme = query.get("hub_theme");
+          if (theme === "light" || theme === "dark") return theme;
+          try {
+            const cached = sessionStorage.getItem("cfsm-sao:hub-theme");
+            if (cached === "light" || cached === "dark") return cached;
+          } catch {}
+          return null;
+        };
+
         const appearances = new Set(["system", "light", "dark"]);
         const readAppearance = (key) => {
           const raw = localStorage.getItem(key);
@@ -135,7 +156,7 @@
 
         let appearance = "dark";
         try {
-          appearance = readAppearance("appearance") ?? readAppearance("appearance_default") ?? "dark";
+          appearance = readHubTheme() ?? readAppearance("appearance") ?? readAppearance("appearance_default") ?? "dark";
         } catch {
           appearance = "dark";
         }

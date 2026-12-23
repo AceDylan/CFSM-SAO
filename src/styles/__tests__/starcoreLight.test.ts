@@ -46,6 +46,21 @@ describe("Starcore Light v1", () => {
     expect(read("../../hooks/usePreferences.ts").toLowerCase()).toContain(bg);
   });
 
+  it("仅浅色混入正文色加深到期文字", () => {
+    expect(light.get("--expire-text-mix")).toBe("40%");
+    for (const map of [shared, dark]) expect(map.has("--expire-text-mix")).toBe(false);
+  });
+
+  it.each([
+    [".renewal-reminder-count", "--status-warning-text"],
+    ['.renewal-reminder-status[data-tone="warning"]', "--status-warning-text"],
+    ['.renewal-reminder-status[data-tone="critical"]', "--status-error-text"],
+    ['.renewal-reminder-status[data-tone="success"]', "--status-success-text"],
+  ])("续费提醒 %s 使用浅色状态文字色", (selector, token) => {
+    const rule = starcore.split("}").find((part) => part.includes(`${LIGHT} ${selector}`));
+    expect(rule).toContain(`color: var(${token})`);
+  });
+
   it("浅色样式最后导入", () => {
     const imports = [...read("../index.css").matchAll(/@import "([^"]+)"/g)].map((m) => m[1]);
     expect(imports.at(-1)).toBe("./starcore-light.css");

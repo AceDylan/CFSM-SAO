@@ -566,7 +566,9 @@ function CompactNodeInfoStrip({
               icon={<CircleDollarSign size={12} strokeWidth={2.2} />}
               // 官方数据规范：0 或 -1 为免费，空白表示未设置（未设置时显示破折号或留空）。
               value={renewalPrice || (node.price === 0 || node.price === -1 ? "免费" : "—")}
-              color={renewalPrice || node.price === 0 || node.price === -1 ? "var(--status-success)" : "var(--text-tertiary)"}
+              color={renewalPrice || node.price === 0 || node.price === -1
+                ? "var(--status-success-text, var(--status-success))"
+                : "var(--text-tertiary)"}
             />
           ) : (
             <CompactInfoRow

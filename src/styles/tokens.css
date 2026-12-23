@@ -169,6 +169,7 @@
   --status-success-text: #1b6f44;
   --status-warning-text: #8a5200;
   --status-error-text: #b42318;
+  --expire-text-mix: 40%;
 
   --accent: var(--sc-accent);
   --theme-accent: var(--sc-accent);

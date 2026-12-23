@@ -312,6 +312,8 @@
   color: var(--status-success-text);
 }
 
+:where(:root:not([data-appearance="dark"])) .renewal-reminder-count,
+:where(:root:not([data-appearance="dark"])) .renewal-reminder-status[data-tone="warning"],
 :where(:root:not([data-appearance="dark"])) .domain-watch-flag,
 :where(:root:not([data-appearance="dark"])) .domain-watch-row[data-level="warning"] .domain-watch-date,
 :where(:root:not([data-appearance="dark"])) .domain-watch-more[data-attention],
@@ -319,6 +321,7 @@
   color: var(--status-warning-text);
 }
 
+:where(:root:not([data-appearance="dark"])) .renewal-reminder-status[data-tone="critical"],
 :where(:root:not([data-appearance="dark"])) .domain-watch-row[data-issue="expired"] .domain-watch-flag,
 :where(:root:not([data-appearance="dark"])) .domain-watch-row[data-issue="status"] .domain-watch-flag,
 :where(:root:not([data-appearance="dark"])) .domain-watch-row[data-level="expired"] .domain-watch-date,
@@ -326,6 +329,7 @@
   color: var(--status-error-text);
 }
 
+:where(:root:not([data-appearance="dark"])) .renewal-reminder-status[data-tone="success"],
 :where(:root:not([data-appearance="dark"])) .domain-watch-reasons.is-ok,
 :where(:root:not([data-appearance="dark"])) .dstatus-price-chip,
 :where(:root:not([data-appearance="dark"])) .mini-node-price-tag {

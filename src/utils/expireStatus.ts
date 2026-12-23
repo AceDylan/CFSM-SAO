@@ -4,10 +4,6 @@ import { clamp, toHsl } from "@/utils/hsl";
 const EXPIRE_FULL_DAYS = 180;
 
 function expireHeatColor(daysRemaining: number): string {
-  if (daysRemaining > LONG_TERM_EXPIRE_DAYS) {
-    return "var(--status-success)";
-  }
-
   if (daysRemaining <= 0) {
     return toHsl(6, 84, 53);
   }
@@ -29,5 +25,8 @@ function expireHeatColor(daysRemaining: number): string {
 export function getExpireTextColor(iso: string | null | undefined, now = Date.now()): string {
   const daysRemaining = getExpireDaysRemaining(iso, now);
   if (daysRemaining == null) return "var(--text-tertiary)";
-  return expireHeatColor(daysRemaining);
+  if (daysRemaining > LONG_TERM_EXPIRE_DAYS) {
+    return "var(--status-success-text, var(--status-success))";
+  }
+  return `color-mix(in srgb, ${expireHeatColor(daysRemaining)} var(--expire-text-mix, 100%), var(--text-primary))`;
 }

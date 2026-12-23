@@ -355,7 +355,7 @@
   min-width: max-content;
   align-items: center;
   justify-content: flex-end;
-  color: var(--status-success);
+  color: var(--status-success-text, var(--status-success));
   font-size: 11px;
   font-weight: 700;
   text-align: right;

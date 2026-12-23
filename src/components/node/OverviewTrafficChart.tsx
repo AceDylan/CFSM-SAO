@@ -480,13 +480,13 @@ function SingleTrafficCard({
           >
             {direction === "up" ? (
               <>
-                <path d="m18 15-6-6-6 6" />
-                <path d="M12 9v12" />
+                <path d="m18 11-6-6-6 6" />
+                <path d="M12 5v14" />
               </>
             ) : (
               <>
-                <path d="m6 9 6 6 6-6" />
-                <path d="M12 3v12" />
+                <path d="m6 13 6 6 6-6" />
+                <path d="M12 5v14" />
               </>
             )}
           </svg>

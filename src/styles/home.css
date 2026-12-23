@@ -2868,14 +2868,14 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
 
 /* 带宽评级徽章变体：格式与集群状态 .mao-status-pill 保持一致 */
 .overview-card-rating.is-bandwidth-badge {
-  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
   min-width: 76px;
   box-sizing: border-box;
   text-align: center;
-  padding: 3.5px 9px 3.5px 20px;
+  padding: 3.5px 9px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 650;
@@ -3078,13 +3078,6 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
 
 /* 指示圆点呼吸闪烁效果：位置绝对钉死在左侧 9px 槽位，杜绝跟随评级文字长短发生水平位移与缩进抖动 */
 .overview-card-rating.is-bandwidth-badge .mao-status-dot {
-  position: absolute;
-  left: 9px;
-  top: calc(50% - 3px);
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: currentColor;
   flex-shrink: 0;
   will-change: opacity, box-shadow;
   animation-duration: 2s;
@@ -3802,8 +3795,23 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
     margin: 5px 0 0;
   }
 
+  /* 三列小卡的标题行只有 86px：标题不换行，入口按钮借用卡片内边距，不撑高这一行。 */
+  .mao-stat-card .mao-stat-head {
+    gap: 2px;
+  }
+
+  .mao-stat-card .mao-stat-title-wrap {
+    gap: 4px;
+  }
+
   .mao-stat-card .mao-stat-label {
     font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .mao-stat-head > :is(.renewal-reminder, .mao-stat-action) {
+    flex: none;
+    margin: -4px -10px -4px 0;
   }
 
   .mao-stat-card .mao-stat-caption {

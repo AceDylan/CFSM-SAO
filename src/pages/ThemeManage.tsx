@@ -269,7 +269,7 @@ const BandwidthTierCard = memo(function BandwidthTierCard({
       <div className="py-1 flex items-center justify-center gap-1.5 w-full">
         <div
           className={clsx(
-            "overview-card-rating is-bandwidth-badge pr-2! pl-5! transition-all shadow-xs cursor-text",
+            "overview-card-rating is-bandwidth-badge transition-all shadow-xs cursor-text",
             "focus-within:ring-2 focus-within:ring-(--accent-500) focus-within:ring-offset-1 focus-within:ring-offset-(--bg-card)"
           )}
           data-rating-level={tier.level}

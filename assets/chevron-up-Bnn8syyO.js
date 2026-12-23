@@ -1,1 +1,0 @@
-import{r as e}from"./usePreferences--XZZW6lL.js";var t=e(`ChevronUp`,[[`path`,{d:`m18 15-6-6-6 6`,key:`153udz`}]]);export{t};

@@ -14,9 +14,16 @@ import {
 } from "@/utils/matrixPatterns";
 import type { MatrixColorTheme, MatrixBootEffect } from "@/utils/themeSettings";
 import type { HomeNodeSummary } from "@/services/wsStore";
-import { nodeStatusOf } from "@/utils/nodeStatus";
+import { countNodeStatuses, NODE_STATUS_LABELS, nodeStatusOf, type NodeStatus } from "@/utils/nodeStatus";
+import { FleetStatusLegend } from "./FleetStatusLegend";
 
 export const SAO_PIXEL_INDICES = DEFAULT_PATTERN_SET;
+
+const DOWN_HINTS: Record<Exclude<NodeStatus, "online">, string> = {
+  offline: "此服务器已失联，请及时排查处理。",
+  standby: "可关机节点，当前已关机待机，不算故障。",
+  unknown: "状态待确认，不代表节点离线。",
+};
 
 interface ClusterHeatmapProps {
   nodes: HomeNodeSummary[];
@@ -72,29 +79,13 @@ export function resolveNodeThroughputStatus(node: HomeNodeSummary): {
   badgeClass: string;
 } {
   const status = nodeStatusOf(node);
-  if (status === "offline") {
+  // 不在线的三态直接用统一口径；其中待机（允许关机的节点关着）是中性色、不闪烁，不当故障。
+  if (status !== "online") {
     return {
-      status: "offline",
-      statusClass: "is-offline",
-      badgeText: "离线",
-      badgeClass: "is-offline",
-    };
-  }
-  // 允许关机的节点关着：中性色、不闪烁，不当故障。
-  if (status === "standby") {
-    return {
-      status: "standby",
-      statusClass: "is-standby",
-      badgeText: "待机",
-      badgeClass: "is-standby",
-    };
-  }
-  if (status === "unknown") {
-    return {
-      status: "unknown",
-      statusClass: "is-unknown",
-      badgeText: "未知",
-      badgeClass: "is-unknown",
+      status,
+      statusClass: `is-${status}`,
+      badgeText: NODE_STATUS_LABELS[status],
+      badgeClass: `is-${status}`,
     };
   }
 
@@ -627,6 +618,8 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
   const isBooting = bootPhase !== "idle" && bootPhase !== "dissolve";
 
   const isScrollable = totalSlots > 100;
+  const unknownNodes = useMemo(() => countNodeStatuses(nodes).unknown, [nodes]);
+  const hoverStatus = hoverInfo?.node ? nodeStatusOf(hoverInfo.node) : null;
 
   return (
     <div
@@ -668,7 +661,7 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
       >
         <div
           className={`mao-heatmap-grid${bootPhase !== "idle" ? " is-booting" : ""}${isScrollable ? " is-scrollable" : ""}`}
-          role="grid"
+          role="group"
           aria-label="服务器集群机架热力矩阵"
         >
           {/* 已接入的真实节点 */}
@@ -822,7 +815,7 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
                     })()}
                 </div>
 
-                {hoverInfo.node?.online ? (
+                {hoverInfo.node && hoverStatus === "online" ? (
                   <div className="mao-tooltip-stats">
                     <div className="mao-tooltip-stat-item">
                       <span className="label">CPU</span>
@@ -844,15 +837,9 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
                       </span>
                     </div>
                   </div>
-                ) : hoverInfo.node && nodeStatusOf(hoverInfo.node) === "standby" ? (
-                  <div className="mao-tooltip-offline-hint is-standby">
-                    可关机节点，当前已关机待机，不算故障。
-                  </div>
-                ) : (
-                  <div className="mao-tooltip-offline-hint">
-                    此服务器已失联，请及时排查处理。
-                  </div>
-                )}
+                ) : hoverStatus && hoverStatus !== "online" ? (
+                  <div className={`mao-tooltip-offline-hint is-${hoverStatus}`}>{DOWN_HINTS[hoverStatus]}</div>
+                ) : null}
                 <div className="mao-tooltip-tip">
                   <span>
                     {tooltipTrigger === "touch"
@@ -868,9 +855,9 @@ export const ClusterHeatmap = memo(function ClusterHeatmap({
       </div>
 
       {/* 底部信息与微型图例 */}
-      <div className="mao-progress-section-footer">
-        <div className="flex items-center gap-2">
-          <span>在线 {onlineNodes} 台</span>
+      <div className="mao-progress-section-footer is-fleet">
+        <div className="fleet-legend-row">
+          <FleetStatusLegend online={onlineNodes} offline={offlineNodes} standby={standbyNodes} unknown={unknownNodes} />
           <div className="mao-legend-colors" aria-hidden="true">
             <span className="mao-legend-text">空闲</span>
             <span

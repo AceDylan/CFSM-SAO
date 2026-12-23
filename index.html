@@ -201,9 +201,371 @@
         } catch {}
       })();
     </script>
+    <!-- 首屏骨架的样式：主样式表和脚本到达之前就要能画，所以内联，且不依赖 Tailwind。
+         尺寸与断点跟 home.css / starcore-light.css 的真实总览一致，浅色取值同 tokens.css 的 Starcore Light。 -->
+    <style id="boot-style">
+      html {
+        scrollbar-gutter: stable;
+      }
+      body {
+        margin: 0;
+      }
+      .boot-shell,
+      .sk-home {
+        --sk-surface: #ffffff;
+        --sk-card: #ffffff;
+        --sk-inset: #f5f7fc;
+        --sk-border: #dce4f0;
+        --sk-fill: #e8edf6;
+        --sk-radius: 16px;
+      }
+      :root[data-appearance="dark"] .boot-shell,
+      :root[data-appearance="dark"] .sk-home {
+        --sk-surface: #121214;
+        --sk-card: #1c1c1f;
+        --sk-inset: #121214;
+        --sk-border: rgba(255, 255, 255, 0.08);
+        --sk-fill: rgba(255, 255, 255, 0.08);
+        --sk-radius: 22px;
+      }
+      .boot-shell *,
+      .sk-home,
+      .sk-home * {
+        box-sizing: border-box;
+      }
+      .boot-bar {
+        height: calc(57px + env(safe-area-inset-top, 0px));
+        border-bottom: 1px solid var(--sk-border);
+      }
+      .boot-main {
+        padding: 24px max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px));
+      }
+      :root[data-embed="hub"] .boot-bar {
+        display: none;
+      }
+      :root[data-embed="hub"] .boot-main {
+        padding-top: 12px;
+      }
+      :root[data-boot="plain"] .boot-shell .sk-home {
+        display: none;
+      }
+      .sk-home {
+        max-width: 1720px;
+        margin: 0 auto;
+        /* 从不透明起、幅度小、晚一秒开始：React 接管会重播，这样不会闪。 */
+        animation: sk-breathe 2.4s ease-in-out 1s infinite;
+      }
+      @keyframes sk-breathe {
+        50% {
+          opacity: 0.82;
+        }
+      }
+      .sk-home i {
+        display: block;
+        flex: none;
+        max-width: 100%;
+        border-radius: 8px;
+        background: var(--sk-fill);
+      }
+      .sk-hero,
+      .sk-cluster {
+        border: 1px solid var(--sk-border);
+        border-radius: var(--sk-radius);
+        background: var(--sk-surface);
+      }
+      .sk-hero {
+        display: grid;
+        grid-template-rows: 1fr auto;
+        gap: 18px;
+        min-height: 770px;
+        margin-bottom: 40px;
+        padding: clamp(14px, 2vw, 24px);
+      }
+      .sk-main,
+      .sk-card,
+      .sk-cluster {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 0;
+      }
+      .sk-card {
+        border: 1px solid var(--sk-border);
+        border-radius: 16px;
+        background: var(--sk-card);
+        padding: 14px;
+      }
+      .sk-pill {
+        width: 84px;
+        height: 27px;
+      }
+      .sk-title {
+        width: 180px;
+        height: 24px;
+      }
+      .sk-line {
+        width: 260px;
+        height: 14px;
+      }
+      .sk-stats {
+        display: grid;
+        flex: 1;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+        margin-top: 12px;
+      }
+      .sk-stats .sk-card {
+        justify-content: space-between;
+        gap: 6px;
+        padding: 10px;
+      }
+      .sk-stats .sk-line {
+        width: 60%;
+      }
+      .sk-stats .sk-title {
+        width: 80%;
+      }
+      .sk-inset {
+        flex: 1;
+        border: 1px solid var(--sk-border);
+        border-radius: 10px;
+        background: var(--sk-inset);
+      }
+      .sk-side {
+        min-height: 434px;
+      }
+      .sk-domain,
+      .sk-core {
+        display: none;
+      }
+      .sk-core {
+        align-self: center;
+        justify-self: center;
+        width: clamp(168px, 17vw, 228px);
+        aspect-ratio: 1;
+        border: 2px solid var(--sk-fill);
+        border-radius: 50%;
+        box-shadow: inset 0 0 0 14px var(--sk-surface), inset 0 0 0 15px var(--sk-fill);
+      }
+      .sk-cluster {
+        gap: 16px;
+        padding: clamp(16px, 2vw, 24px);
+      }
+      .sk-nodes {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+        gap: 16px;
+      }
+      .sk-nodes .sk-card {
+        min-height: 290px;
+      }
+      .boot-slow {
+        position: fixed;
+        right: 12px;
+        bottom: 24px;
+        left: 12px;
+        width: fit-content;
+        margin: 0 auto;
+        padding: 10px 16px;
+        border: 1px solid var(--sk-border);
+        border-radius: 10px;
+        background: var(--sk-card);
+        color: #52627a;
+        font: 13px/1.5 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+        visibility: hidden;
+        animation: boot-slow 0s linear 12s forwards;
+      }
+      :root[data-appearance="dark"] .boot-slow {
+        color: #a1a1aa;
+      }
+      @keyframes boot-slow {
+        to {
+          visibility: visible;
+        }
+      }
+      @media (min-width: 380px) {
+        .sk-hero {
+          min-height: 726px;
+        }
+        :root[data-appearance="dark"] .sk-hero {
+          min-height: 770px;
+        }
+      }
+      @media (min-width: 470px) {
+        .sk-hero {
+          min-height: 604px;
+        }
+        .sk-side {
+          min-height: 160px;
+        }
+        :root[data-appearance="dark"] .sk-hero {
+          min-height: 718px;
+        }
+      }
+      @media (min-width: 561px) {
+        .sk-hero {
+          min-height: 879px;
+        }
+        .sk-side {
+          min-height: 360px;
+        }
+        .sk-stats {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 12px;
+        }
+        :root[data-appearance="dark"] .sk-hero {
+          min-height: 1001px;
+        }
+      }
+      @media (min-width: 600px) and (max-width: 899px) {
+        .sk-nodes {
+          grid-template-columns: repeat(auto-fill, minmax(272px, 1fr));
+        }
+      }
+      @media (min-width: 640px) {
+        .boot-main {
+          padding-right: 20px;
+          padding-left: 20px;
+        }
+      }
+      @media (min-width: 768px) {
+        .boot-main {
+          padding-right: 24px;
+          padding-left: 24px;
+        }
+      }
+      @media (min-width: 769px) {
+        .sk-hero,
+        :root[data-appearance="dark"] .sk-hero {
+          min-height: 770px;
+        }
+        .sk-stats {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+      }
+      @media (min-width: 900px) {
+        .sk-hero,
+        :root[data-appearance="dark"] .sk-hero {
+          min-height: 786px;
+        }
+      }
+      @media (min-width: 1024px) {
+        .boot-main {
+          padding-right: 32px;
+          padding-left: 32px;
+        }
+      }
+      @media (min-width: 1180px) {
+        .sk-hero {
+          grid-template-rows: none;
+          grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
+          gap: 22px;
+          min-height: 415px;
+        }
+        :root[data-appearance="dark"] .sk-hero {
+          min-height: 561px;
+        }
+      }
+      @media (min-width: 1602px) {
+        :root[data-appearance="dark"] .sk-hero {
+          min-height: 429px;
+        }
+      }
+      /* Hub 内嵌：域名 · 星核 · 集群。 */
+      :root[data-embed="hub"] .sk-main {
+        display: none;
+      }
+      :root[data-embed="hub"] .sk-domain {
+        display: flex;
+      }
+      :root[data-embed="hub"] .sk-core {
+        display: block;
+      }
+      :root[data-embed="hub"] .sk-side {
+        min-height: 0;
+      }
+      :root[data-embed="hub"] .sk-hero {
+        grid-template-rows: none;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        gap: clamp(10px, 1.6vw, 22px);
+        min-height: 444px;
+      }
+      @media (min-width: 1200px) {
+        :root[data-embed="hub"] .sk-hero {
+          min-height: 469px;
+        }
+      }
+      @media (max-width: 899px) {
+        :root[data-embed="hub"] .sk-core {
+          order: -1;
+        }
+        :root[data-embed="hub"] .sk-hero {
+          grid-template-rows: auto 1fr;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          min-height: 621px;
+        }
+      }
+      @media (min-width: 600px) and (max-width: 899px) {
+        :root[data-embed="hub"] .sk-core {
+          grid-column: 1 / -1;
+          width: clamp(156px, 22vw, 192px);
+        }
+      }
+      @media (max-width: 599px) {
+        :root[data-embed="hub"] .sk-hero {
+          grid-template-rows: auto 394px 1fr;
+          grid-template-columns: minmax(0, 1fr);
+          min-height: 980px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce), (max-width: 767px), (hover: none) and (pointer: coarse) {
+        .sk-home {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root" class="relative z-30"></div>
+    <div id="root" class="relative z-30">
+      <div class="boot-shell">
+        <div class="boot-bar" aria-hidden="true"></div>
+        <div class="boot-main">
+          <!-- home-skeleton:start 与 HomeSkeleton.tsx 的输出保持一致 -->
+          <div class="sk-home" aria-hidden="true">
+            <div class="sk-hero">
+              <div class="sk-main">
+                <i class="sk-pill"></i>
+                <i class="sk-title"></i>
+                <i class="sk-line"></i>
+                <div class="sk-stats">
+                  <div class="sk-card"><i class="sk-line"></i><i class="sk-title"></i></div>
+                  <div class="sk-card"><i class="sk-line"></i><i class="sk-title"></i></div>
+                  <div class="sk-card"><i class="sk-line"></i><i class="sk-title"></i></div>
+                  <div class="sk-card"><i class="sk-line"></i><i class="sk-title"></i></div>
+                  <div class="sk-card"><i class="sk-line"></i><i class="sk-title"></i></div>
+                  <div class="sk-card"><i class="sk-line"></i><i class="sk-title"></i></div>
+                </div>
+              </div>
+              <div class="sk-card sk-domain"><i class="sk-title"></i><div class="sk-inset"></div><div class="sk-inset"></div></div>
+              <div class="sk-core"></div>
+              <div class="sk-card sk-side"><i class="sk-title"></i><div class="sk-inset"></div><div class="sk-inset"></div></div>
+            </div>
+            <div class="sk-cluster">
+              <i class="sk-pill"></i>
+              <i class="sk-title"></i>
+              <i class="sk-line"></i>
+              <div class="sk-nodes">
+                <div class="sk-card"><i class="sk-title"></i><i class="sk-line"></i><div class="sk-inset"></div></div>
+                <div class="sk-card"><i class="sk-title"></i><i class="sk-line"></i><div class="sk-inset"></div></div>
+                <div class="sk-card"><i class="sk-title"></i><i class="sk-line"></i><div class="sk-inset"></div></div>
+              </div>
+            </div>
+          </div>
+          <!-- home-skeleton:end -->
+        </div>
+        <p class="boot-slow" role="status">加载时间较长，请检查网络后刷新页面</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

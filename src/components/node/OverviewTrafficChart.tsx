@@ -18,6 +18,12 @@ interface HoverInfo {
 
 const MAX_HISTORY_POINTS = 16;
 
+/** 坐标样式：浅色字号大一号、颜色加深，左边距随最长刻度（500 KB/s）放宽；绘制与指针换算共用。 */
+const AXIS_STYLE = {
+  dark: { paddingLeft: 50, font: 9, text: "rgba(140, 140, 140, 0.75)", grid: "rgba(140, 140, 140, 0.14)" },
+  light: { paddingLeft: 56, font: 10, text: "#52627A", grid: "rgba(82, 98, 122, 0.18)" },
+};
+
 export function appendTrafficPoint(history: SingleTrafficPoint[], point: SingleTrafficPoint) {
   const last = history.at(-1);
   if (last && point.time < last.time) return;
@@ -250,7 +256,8 @@ function SingleTrafficCard({
     }
     const maxVal = getNiceRateCeiling(peakRate);
 
-    const paddingLeft = 50;
+    const axis = isDark ? AXIS_STYLE.dark : AXIS_STYLE.light;
+    const { paddingLeft } = axis;
     const paddingBottom = 18;
     const paddingTop = 6;
     const paddingRight = 14;
@@ -258,12 +265,12 @@ function SingleTrafficCard({
     const plotHeight = height - paddingTop - paddingBottom;
 
     // 绘制背景参考网格线
-    ctx.strokeStyle = "rgba(140, 140, 140, 0.14)";
+    ctx.strokeStyle = axis.grid;
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
 
-    ctx.font = "9px Inter, system-ui, -apple-system, sans-serif";
-    ctx.fillStyle = "rgba(140, 140, 140, 0.75)";
+    ctx.font = `${axis.font}px Inter, system-ui, -apple-system, sans-serif`;
+    ctx.fillStyle = axis.text;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
 
@@ -296,6 +303,8 @@ function SingleTrafficCard({
       const x = paddingLeft + (plotWidth / timeSteps) * i;
       const t = new Date(startTime + (timeSpan / timeSteps) * i);
       const timeStr = `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}:${String(t.getSeconds()).padStart(2, "0")}`;
+      // 窄图放不下首尾两个时刻时只留最新的一个，免得叠字。
+      if (i === 0 && plotWidth < ctx.measureText(timeStr).width * 2 + 6) continue;
       if (i === 0) {
         ctx.textAlign = "left";
       } else if (i === timeSteps) {
@@ -425,7 +434,7 @@ function SingleTrafficCard({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const paddingLeft = 50;
+    const { paddingLeft } = isDark ? AXIS_STYLE.dark : AXIS_STYLE.light;
     const paddingRight = 14;
     const plotWidth = rect.width - paddingLeft - paddingRight;
 
@@ -497,6 +506,7 @@ function SingleTrafficCard({
         onContextMenu={(e) => e.preventDefault()}
       >
         <canvas ref={canvasRef} className="mao-realtime-chart-canvas" />
+        {sampleAt <= 0 && <span className="mao-chart-waiting">等待采样</span>}
         {hoverInfo && (
           <div
             className="mao-chart-tooltip"

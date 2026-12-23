@@ -52,7 +52,20 @@ it("never renders demonstration percentages on a real empty overview", () => {
   render(<>{(["ram", "disk", "nodes"] as const).map(cardId => <OverviewStatCard key={cardId}
     cardId={cardId} overview={{ onlineNodes: 0, totalNodes: 0, totalRamTotal: 0, totalDiskTotal: 0 }} />)}</>);
   expect(container.textContent).not.toMatch(/59\.2|32\.3|83\.3/);
-  for (const card of container.querySelectorAll(".mao-stat-card")) expect(card.textContent).toContain("—");
+  for (const card of container.querySelectorAll(".mao-stat-card")) {
+    expect(card.textContent).toContain("—");
+    expect(card.querySelector(".mao-stat-icon-hud svg")).not.toBeNull();
+  }
+  expect(container.querySelector('[data-metric="ram"]')?.getAttribute("data-state")).toBe("empty");
+});
+
+it("marks the node card with an icon only while something is really offline", () => {
+  const card = (offlineNodes: number) => <OverviewStatCard cardId="nodes"
+    overview={{ totalNodes: 3, onlineNodes: 3 - offlineNodes - 1, offlineNodes, standbyNodes: 1 }} />;
+  render(card(0));
+  expect(container.querySelector('[data-state="alert"], .mao-stat-alert')).toBeNull();
+  render(card(1));
+  expect(container.querySelector('[data-state="alert"] .mao-stat-alert')?.getAttribute("aria-label")).toBe("1 台离线");
 });
 
 it("distinguishes all unknowns from an observed zero and labels incomplete coverage", () => {

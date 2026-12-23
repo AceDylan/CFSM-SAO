@@ -10,6 +10,7 @@
 @import "./site-footer.css";
 @import "./os-logo.css";
 @import "./numeric.css";
+@import "./starcore-light.css";
 
 @theme {
   --font-sans:

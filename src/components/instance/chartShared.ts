@@ -89,7 +89,7 @@ const TIME_RANGE_OPTIONS: TimeRangeOption[] = [
 
 const PING_TIME_RANGE_OPTIONS: TimeRangeOption[] = [...TIME_RANGE_OPTIONS];
 
-function formatRangeLabel(hours: number) {
+export function formatRangeLabel(hours: number) {
   if (hours === 0.167) return "10 分钟";
   if (hours === 0.5) return "30 分钟";
   if (hours % 24 === 0) {

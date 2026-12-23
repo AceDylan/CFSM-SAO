@@ -1,0 +1,545 @@
+/* Starcore Light v1 的组件样式：只管浅色，令牌在 tokens.css。
+
+   - 每条规则都以同一个 :where() 前缀开头。:where() 不增加优先级，本文件靠最后导入取胜，
+     不会压掉原有的状态与场景规则（图表聚焦、Hub 内嵌布局、开场动画）；原规则优先级更高时照抄原选择器。
+   - 排在最后，同优先级会赢过原来的 @media / @container：凡是改尺寸、列数、字号，都自带断点条件。
+   - 深色不受影响；去掉 index.css 里的导入即可整体回退。 */
+
+/* ── 层级：页面底 → 白色外框与卡片 → 卡内分区 ── */
+:where(:root:not([data-appearance="dark"])) .mao-top-nav-bar {
+  border-bottom-color: var(--sc-border);
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-dashboard-hero,
+:where(:root:not([data-appearance="dark"])) .mao-cluster-card {
+  border-color: var(--sc-border);
+  border-radius: var(--sc-radius-card);
+  background: var(--sc-surface);
+  box-shadow: var(--card-shadow);
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-progress-container,
+:where(:root:not([data-appearance="dark"])) .server-card,
+:where(:root:not([data-appearance="dark"])) .compact-node-card,
+:where(:root:not([data-appearance="dark"])) .mini-node-card,
+:where(:root:not([data-appearance="dark"])) .instance-panel {
+  border-color: var(--sc-border);
+  border-radius: var(--sc-radius-card);
+  background: var(--sc-surface);
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-stat-card {
+  border-color: var(--sc-border);
+  background: var(--sc-surface);
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-progress-section,
+:where(:root:not([data-appearance="dark"])) .instance-info-group {
+  border-color: var(--sc-border);
+  border-radius: var(--sc-radius-control);
+  background: var(--sc-bg);
+}
+
+:where(:root:not([data-appearance="dark"])) .domain-watch-row {
+  border-color: var(--sc-border);
+  background: var(--sc-bg);
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-network-section .mao-realtime-chart-card {
+  border-color: var(--sc-border);
+  border-radius: var(--sc-radius-control);
+  background: var(--sc-surface);
+  box-shadow: none;
+}
+
+/* 页首星轨与微光：静态、只在外框底层，卡片和正文都盖在它上面。空集群用同一图形。 */
+:where(:root:not([data-appearance="dark"])) .mao-dashboard-hero::before,
+:where(:root:not([data-appearance="dark"])) .fleet-empty {
+  --sc-orbit-x: 59%;
+  --sc-orbit-y: 0px;
+  background:
+    radial-gradient(circle at var(--sc-orbit-x) var(--sc-orbit-y), transparent 121px, rgb(67 56 202 / 0.1) 122px 123px, transparent 124px),
+    radial-gradient(circle at var(--sc-orbit-x) var(--sc-orbit-y), transparent 177px, rgb(67 56 202 / 0.08) 178px 179px, transparent 180px),
+    radial-gradient(circle at var(--sc-orbit-x) var(--sc-orbit-y), transparent 245px, rgb(67 56 202 / 0.05) 246px 247px, transparent 248px),
+    radial-gradient(circle at var(--sc-orbit-x) var(--sc-orbit-y), rgb(67 56 202 / 0.09), transparent 260px);
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-dashboard-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-dashboard-hero.is-deck::before {
+  --sc-orbit-x: 50%;
+  --sc-orbit-y: 50%;
+}
+
+@media (max-width: 1179px) {
+  :where(:root:not([data-appearance="dark"])) .mao-dashboard-hero::before {
+    --sc-orbit-x: 88%;
+  }
+}
+
+@media (min-width: 600px) and (max-width: 899px) {
+  :where(:root:not([data-appearance="dark"])) .mao-dashboard-hero.is-deck::before {
+    --sc-orbit-y: 110px;
+  }
+}
+
+@media (max-width: 599px) {
+  :where(:root:not([data-appearance="dark"])) .mao-dashboard-hero.is-deck::before {
+    --sc-orbit-y: 100px;
+  }
+}
+
+:where(:root:not([data-appearance="dark"])) .fleet-empty {
+  --sc-orbit-x: 50%;
+  --sc-orbit-y: calc(50% - 26px);
+  -webkit-mask-image: linear-gradient(transparent, #000 28% 72%, transparent);
+  mask-image: linear-gradient(transparent, #000 28% 72%, transparent);
+}
+
+:where(:root:not([data-appearance="dark"])) .fleet-empty-icon {
+  color: var(--sc-accent);
+}
+
+/* ── 排版 ── */
+:where(:root:not([data-appearance="dark"])) .mao-badge {
+  border-color: color-mix(in srgb, var(--sc-accent) 18%, transparent);
+  background: color-mix(in srgb, var(--sc-accent) 8%, transparent);
+  color: var(--sc-accent);
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-badge svg {
+  color: inherit;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-hero-greeting,
+:where(:root:not([data-appearance="dark"])) .mao-section-title {
+  font-weight: 700;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-progress-title,
+:where(:root:not([data-appearance="dark"])) .instance-panel-title {
+  font-weight: 650;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-progress-big-num {
+  font-weight: 750;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-progress-subtitle,
+:where(:root:not([data-appearance="dark"])) .mao-stat-caption,
+:where(:root:not([data-appearance="dark"])) .instance-panel-description {
+  font-size: 12px;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-progress-tag-label,
+:where(:root:not([data-appearance="dark"])) .mao-legend-text,
+:where(:root:not([data-appearance="dark"])) .mao-tooltip-status,
+:where(:root:not([data-appearance="dark"])) .mao-tooltip-stat-item,
+:where(:root:not([data-appearance="dark"])) .mao-tooltip-offline-hint,
+:where(:root:not([data-appearance="dark"])) .mao-tooltip-tip,
+:where(:root:not([data-appearance="dark"])) .mao-chart-tooltip,
+:where(:root:not([data-appearance="dark"])) .mao-chart-tooltip-header,
+:where(:root:not([data-appearance="dark"])) .mao-chart-tooltip-row,
+:where(:root:not([data-appearance="dark"])) .home-region-chip-count,
+:where(:root:not([data-appearance="dark"])) .domain-watch-flag,
+:where(:root:not([data-appearance="dark"])) .metric-detail,
+:where(:root:not([data-appearance="dark"])) .traffic-stat-live,
+:where(:root:not([data-appearance="dark"])) .node-list-head,
+:where(:root:not([data-appearance="dark"])) .instance-chart-tooltip-time {
+  font-size: 11px;
+}
+
+@media (min-width: 561px) {
+  :where(:root:not([data-appearance="dark"])) .mao-hero-greeting {
+    font-size: 24px;
+  }
+
+  :where(:root:not([data-appearance="dark"])) .mao-stat-card {
+    border-radius: var(--sc-radius-card);
+  }
+
+  :where(:root:not([data-appearance="dark"])) .mao-stat-label {
+    font-size: 13px;
+  }
+
+  :where(:root:not([data-appearance="dark"])) .mao-stat-value {
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.2;
+    margin: 6px 0 2px;
+  }
+}
+
+@media (max-width: 560px) {
+  :where(:root:not([data-appearance="dark"])) .mao-stat-card .mao-stat-value {
+    font-size: 16px;
+    line-height: 1.25;
+  }
+
+  :where(:root:not([data-appearance="dark"])) .mao-stat-card .mao-stat-unit {
+    font-size: 11px;
+  }
+
+  :where(:root:not([data-appearance="dark"])) .mao-stat-card .mao-stat-title-wrap {
+    gap: 4px;
+  }
+
+  :where(:root:not([data-appearance="dark"])) .mao-stat-card .mao-stat-label {
+    white-space: nowrap;
+  }
+}
+
+/* ── 指标卡：悬停只改边框和阴影，不位移 ── */
+:where(:root:not([data-appearance="dark"])) .mao-stat-card:hover {
+  border-color: color-mix(in srgb, var(--sc-accent) 32%, var(--sc-border));
+  transform: none;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-stat-card[data-state="empty"] .mao-stat-value {
+  color: var(--sc-muted);
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-stat-card[data-state="alert"] {
+  border-color: color-mix(in srgb, var(--status-error) 40%, var(--sc-border));
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-stat-alert {
+  color: var(--status-error-text);
+}
+
+/* ── 经典波形：独立打开时两张并排、压矮，总览不再被拉高。Hub 内嵌有自己的一套收起规则，不碰。 ── */
+@container (min-width: 350px) {
+  :where(:root:not([data-appearance="dark"])) .mao-dashboard-hero:not(.is-deck) .mao-realtime-charts-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 561px) {
+  :where(:root:not([data-appearance="dark"])) .mao-dashboard-hero:not(.is-deck) .mao-realtime-chart-canvas-wrap {
+    height: 72px;
+  }
+}
+
+/* ── Hub 星核 ── */
+:where(:root:not([data-appearance="dark"])) .hub-core {
+  --hub-core-cyan: #4338ca;
+  --hub-core-violet: #6d5ee8;
+  --hub-core-glow: rgb(67 56 202 / 0.18);
+  --hub-core-text: #2e2a78;
+}
+
+:where(:root:not([data-appearance="dark"])) .hub-core__read span {
+  font-size: 11px;
+}
+
+:where(:root:not([data-appearance="dark"])) .hub-core.is-standby .hub-core__read span {
+  color: var(--sc-muted);
+}
+
+/* ── 状态胶囊、评级徽标、悬浮卡标签：文字换深一档，底色和描边仍是原状态色 ── */
+:where(:root:not([data-appearance="dark"])) .mao-status-pill.is-healthy {
+  color: var(--status-success-text);
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-status-pill.is-warning {
+  color: var(--status-warning-text);
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-progress-container[data-palette="eva"] .mao-status-pill.is-healthy {
+  color: #047857;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-progress-container[data-palette="eva"] .mao-status-pill.is-warning,
+:where(:root:not([data-appearance="dark"])) .mao-progress-container[data-palette="divergence"] .mao-status-pill.is-healthy {
+  color: #9a3412;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-progress-container[data-palette="divergence"] .mao-status-pill.is-warning {
+  color: #b42318;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-progress-container[data-palette] .overview-card-rating.is-bandwidth-badge[data-rating-level] {
+  color: color-mix(in srgb, var(--badge-color) 55%, var(--sc-text));
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-progress-tag-label.text-\(--status-warning\) {
+  color: var(--status-warning-text);
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-tooltip-status.is-idle,
+:where(:root:not([data-appearance="dark"])) .mao-tooltip-status.is-healthy,
+:where(:root:not([data-appearance="dark"])) .mao-tooltip-status.is-active,
+:where(:root:not([data-appearance="dark"])) .mao-matrix-section[data-palette="eva"] .mao-tooltip-status.is-active {
+  color: var(--status-success-text);
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-matrix-section[data-palette="eva"] .mao-tooltip-status.is-idle {
+  color: #6d28d9;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-tooltip-status.is-warning {
+  color: var(--status-warning-text);
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-matrix-section[data-palette="eva"] .mao-tooltip-status.is-warning {
+  color: #9a3412;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-tooltip-status.is-offline,
+:where(:root:not([data-appearance="dark"])) .mao-tooltip-offline-hint {
+  color: var(--status-error-text);
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-tooltip-status.is-standby,
+:where(:root:not([data-appearance="dark"])) .mao-tooltip-status.is-unknown,
+:where(:root:not([data-appearance="dark"])) .mao-tooltip-offline-hint.is-standby,
+:where(:root:not([data-appearance="dark"])) .mao-tooltip-offline-hint.is-unknown {
+  color: var(--sc-muted);
+}
+
+:where(:root:not([data-appearance="dark"])) .node-state-badge[data-status="offline"] {
+  color: var(--status-error-text);
+}
+
+:where(:root:not([data-appearance="dark"])) .node-state-badge[data-status="online"] {
+  color: var(--status-success-text);
+}
+
+:where(:root:not([data-appearance="dark"])) .domain-watch-flag,
+:where(:root:not([data-appearance="dark"])) .domain-watch-row[data-level="warning"] .domain-watch-date,
+:where(:root:not([data-appearance="dark"])) .domain-watch-more[data-attention],
+:where(:root:not([data-appearance="dark"])) .resource-peak[data-level="warning"] .resource-peak-pct {
+  color: var(--status-warning-text);
+}
+
+:where(:root:not([data-appearance="dark"])) .domain-watch-row[data-issue="expired"] .domain-watch-flag,
+:where(:root:not([data-appearance="dark"])) .domain-watch-row[data-issue="status"] .domain-watch-flag,
+:where(:root:not([data-appearance="dark"])) .domain-watch-row[data-level="expired"] .domain-watch-date,
+:where(:root:not([data-appearance="dark"])) .resource-peak[data-level="critical"] .resource-peak-pct {
+  color: var(--status-error-text);
+}
+
+:where(:root:not([data-appearance="dark"])) .domain-watch-reasons.is-ok,
+:where(:root:not([data-appearance="dark"])) .dstatus-price-chip,
+:where(:root:not([data-appearance="dark"])) .mini-node-price-tag {
+  color: var(--status-success-text);
+}
+
+:where(:root:not([data-appearance="dark"])) .ip-stack-badge {
+  color: color-mix(in srgb, var(--tag-fg) 60%, var(--sc-text));
+}
+
+/* ── 方格矩阵：填充色相不变，在线方块加同色深描边、去掉外发光。
+      命运石之门的配色带 !important，不在这里覆盖。 ── */
+:where(:root:not([data-appearance="dark"])) .mao-heatmap-cell.is-low-load {
+  --cell-fill: #34d399;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-heatmap-cell.is-medium-load {
+  --cell-fill: #10b981;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-heatmap-cell.is-high-load {
+  --cell-fill: #f59e0b;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-matrix-section[data-palette="eva"] .mao-heatmap-cell.is-low-load {
+  --cell-fill: #7c3aed;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-matrix-section[data-palette="eva"] .mao-heatmap-cell.is-medium-load {
+  --cell-fill: #00ff66;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-matrix-section[data-palette="eva"] .mao-heatmap-cell.is-high-load {
+  --cell-fill: #f97316;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-matrix-section[data-palette] .mao-heatmap-cell:is(.is-low-load, .is-medium-load, .is-high-load):not(.is-sao-pixel):not(.is-sao-beam):not(.is-sao-bg):not(.is-sao-unlit) {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 40%, var(--cell-fill));
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-matrix-section[data-palette] .mao-heatmap-cell.is-offline:not(.is-sao-pixel):not(.is-sao-beam):not(.is-sao-bg):not(.is-sao-unlit) {
+  background: #dc2626;
+  box-shadow: none;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-heatmap-cell.is-standby:not(.is-sao-pixel):not(.is-sao-beam):not(.is-sao-bg):not(.is-sao-unlit) {
+  background: var(--sc-surface);
+  box-shadow: inset 0 0 0 1.5px #64748b;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-heatmap-cell::after {
+  border: 2px solid var(--sc-focus);
+  box-shadow: none;
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-legend-box {
+  border-color: rgb(24 35 58 / 0.4);
+}
+
+:where(:root:not([data-appearance="dark"])) .fleet-mark[data-status="standby"],
+:where(:root:not([data-appearance="dark"])) .mao-seamless-progress.is-fleet .mao-seamless-segment.is-standby,
+:where(:root:not([data-appearance="dark"])) .mao-node-blocks.is-fleet .mao-node-block.is-standby {
+  box-shadow: inset 0 0 0 1px #64748b;
+}
+
+/* ── 离线卡 / 行：不再整张变灰变淡，标签和名称保持清楚，只把指标内容去色；左侧描边区分故障与待机 ── */
+:where(:root:not([data-appearance="dark"])) .server-card.is-offline,
+:where(:root:not([data-appearance="dark"])) .compact-node-card.is-offline,
+:where(:root:not([data-appearance="dark"])) .mini-node-card.is-offline,
+:where(:root:not([data-appearance="dark"])) .node-list-row.is-offline,
+:where(:root:not([data-appearance="dark"])) .server-card.is-offline:hover,
+:where(:root:not([data-appearance="dark"])) .compact-node-card.is-offline:hover,
+:where(:root:not([data-appearance="dark"])) .mini-node-card.is-offline:hover {
+  border-color: var(--sc-border);
+  background: var(--sc-bg);
+  box-shadow: inset 3px 0 0 var(--status-error);
+  filter: none;
+  opacity: 1;
+}
+
+:where(:root:not([data-appearance="dark"])) .server-card.is-offline.is-standby,
+:where(:root:not([data-appearance="dark"])) .compact-node-card.is-offline.is-standby,
+:where(:root:not([data-appearance="dark"])) .mini-node-card.is-offline.is-standby,
+:where(:root:not([data-appearance="dark"])) .node-list-row.is-offline.is-standby {
+  box-shadow: inset 3px 0 0 var(--status-standby);
+}
+
+:where(:root:not([data-appearance="dark"])) .server-card.is-offline .server-card-content > :not(header),
+:where(:root:not([data-appearance="dark"])) .compact-node-card.is-offline > :not(header),
+:where(:root:not([data-appearance="dark"])) .mini-node-card.is-offline > :not(header),
+:where(:root:not([data-appearance="dark"])) .node-list-row.is-offline > :not(.node-list-node) {
+  filter: grayscale(1);
+}
+
+/* ── 控件 ── */
+:where(:root:not([data-appearance="dark"])) .access-error-refresh-btn,
+:where(:root:not([data-appearance="dark"])) .theme-error-button,
+:where(:root:not([data-appearance="dark"])) .theme-manage-button,
+:where(:root:not([data-appearance="dark"])) .realtime-session-prompt-button,
+:where(:root:not([data-appearance="dark"])) .home-group-tabs,
+:where(:root:not([data-appearance="dark"])) .home-sort-trigger,
+:where(:root:not([data-appearance="dark"])) .instance-segmented {
+  border-radius: var(--sc-radius-control);
+}
+
+:where(:root:not([data-appearance="dark"])) .access-error-refresh-btn,
+:where(:root:not([data-appearance="dark"])) .theme-error-button.is-primary,
+:where(:root:not([data-appearance="dark"])) .realtime-session-prompt-button.is-primary {
+  border-color: var(--sc-accent);
+  background: var(--sc-accent);
+  color: var(--sc-surface);
+}
+
+:where(:root:not([data-appearance="dark"])) .access-error-refresh-btn {
+  box-shadow: none;
+}
+
+:where(:root:not([data-appearance="dark"])) .access-error-refresh-btn:hover,
+:where(:root:not([data-appearance="dark"])) .theme-error-button.is-primary:hover,
+:where(:root:not([data-appearance="dark"])) .realtime-session-prompt-button.is-primary:hover {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  box-shadow: none;
+  color: var(--sc-surface);
+  opacity: 1;
+}
+
+:where(:root:not([data-appearance="dark"])) .home-group-tabs,
+:where(:root:not([data-appearance="dark"])) .home-sort-trigger,
+:where(:root:not([data-appearance="dark"])) .home-region-chip,
+:where(:root:not([data-appearance="dark"])) .instance-segmented {
+  border-color: var(--sc-border);
+  box-shadow: none;
+}
+
+:where(:root:not([data-appearance="dark"])) .home-group-tabs button,
+:where(:root:not([data-appearance="dark"])) .instance-segmented button {
+  border-radius: 7px;
+}
+
+:where(:root:not([data-appearance="dark"])) .home-group-tabs button[data-active="true"],
+:where(:root:not([data-appearance="dark"])) .instance-segmented button[data-active="true"],
+:where(:root:not([data-appearance="dark"])) .instance-switcher-item[data-active="true"],
+:where(:root:not([data-appearance="dark"])) .home-sort-item[data-active="true"],
+:where(:root:not([data-appearance="dark"])) .home-region-chip[data-active="true"] {
+  background: color-mix(in srgb, var(--sc-accent) 8%, var(--sc-surface));
+  color: var(--sc-accent);
+}
+
+:where(:root:not([data-appearance="dark"])) .home-region-chip[data-active="true"] {
+  border-color: color-mix(in srgb, var(--sc-accent) 45%, transparent);
+  box-shadow: none;
+}
+
+:where(:root:not([data-appearance="dark"])) .home-region-chip[data-active="true"] .home-region-chip-count {
+  background: color-mix(in srgb, var(--sc-accent) 14%, transparent);
+}
+
+:where(:root:not([data-appearance="dark"])) .instance-switcher-item[data-active="true"] .instance-switcher-check {
+  color: inherit;
+}
+
+/* 焦点：全局 :focus-visible 已用 --ring（即 --sc-focus），这里补上各自另写了 outline 的控件。 */
+:where(:root:not([data-appearance="dark"])) button.mao-status-pill:focus-visible,
+:where(:root:not([data-appearance="dark"])) .overview-card-action:focus-visible,
+:where(:root:not([data-appearance="dark"])) .setting-mode-card:focus-visible,
+:where(:root:not([data-appearance="dark"])) .setting-color-theme-card:focus-visible,
+:where(:root:not([data-appearance="dark"])) .setting-spectrum-preset-card:focus-visible {
+  outline: 2px solid var(--sc-focus);
+  outline-offset: 2px;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  :where(:root:not([data-appearance="dark"])) .home-group-tabs button,
+  :where(:root:not([data-appearance="dark"])) .instance-segmented button,
+  :where(:root:not([data-appearance="dark"])) .home-sort-trigger {
+    min-height: 40px;
+  }
+
+  :where(:root:not([data-appearance="dark"])) .instance-switcher-trigger {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* ── 节点详情：白底图表卡，指标色只留顶部一条线 ── */
+:where(:root:not([data-appearance="dark"])) .instance-chart-card {
+  border-color: var(--sc-border);
+  background: var(--sc-surface);
+  box-shadow: none;
+}
+
+:where(:root:not([data-appearance="dark"])) .instance-chart-card::before {
+  background: var(--chart-accent, var(--sc-accent));
+  opacity: 1;
+}
+
+:where(:root:not([data-appearance="dark"])) .instance-chart-card:hover {
+  transform: none;
+}
+
+:where(:root:not([data-appearance="dark"])) .instance-chart-meta span,
+:where(:root:not([data-appearance="dark"])) .instance-chart-range-chip {
+  border-color: var(--sc-border);
+  background: var(--sc-bg);
+}
+
+@media (min-width: 721px) and (max-width: 1023px) {
+  :where(:root:not([data-appearance="dark"])) .instance-info-groups,
+  :where(:root:not([data-appearance="dark"])) .instance-chart-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :where(:root:not([data-appearance="dark"])) .instance-info-group:last-child {
+    grid-column: 1 / -1;
+  }
+}

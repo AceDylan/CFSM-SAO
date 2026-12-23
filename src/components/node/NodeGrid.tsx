@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   Check,
+  Orbit,
   Pencil,
   Server,
   Sparkles,
@@ -19,6 +20,8 @@ import { NodeSyncNotice } from "@/components/shell/NodeSyncNotice";
 import { HubCore } from "@/components/shell/HubCore";
 import { DraggableCostBall } from "@/components/node/DraggableCostBall";
 import { ClusterHeatmap } from "./ClusterHeatmap";
+import { FleetStatusLegend } from "./FleetStatusLegend";
+import { NODE_STATUS_ICONS } from "./NodeStatusBadge";
 import { useAuth } from "@/hooks/useAuth";
 import { isHubEmbed } from "@/services/hubEmbed";
 import { getLocalThemeSettings, saveLocalThemeSettings } from "@/services/themeSettingsStore";
@@ -69,7 +72,7 @@ import {
 import type { OverviewCardId } from "@/types/cfsm";
 import { getRenewalReminders, type RenewalReminderSource } from "@/utils/renewalReminder";
 import { DiaTextReveal } from "@/components/ui/DiaTextReveal";
-import { NODE_STATUS_LABELS, nodeStatusOf } from "@/utils/nodeStatus";
+import { NODE_STATUS_LABELS, nodeStatusOf, type NodeStatusCounts } from "@/utils/nodeStatus";
 
 // 卡片视图网格密度；列表档由独立组件布局。
 const GRID_LAYOUT: Record<NodeViewMode, { className: string; minColumnWidth: number }> = {
@@ -84,6 +87,9 @@ type MiniGridStyle = CSSProperties & { "--mini-card-min-width": string };
 
 // 标准 UUID 不含逗号，可安全拼成稳定签名。
 const UUID_KEY_SEPARATOR = ",";
+
+// 在线条的排列顺序：在线 → 待机 → 待确认 → 故障离线。
+const FLEET_BAR_ORDER = ["online", "standby", "unknown", "offline"] as const;
 
 type IdleCapableWindow = Window & {
   requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
@@ -312,6 +318,13 @@ function HomeOverviewCards({
       : null;
 
   const isAllHealthy = overview.offlineNodes === 0 && overview.unknownNodes === 0 && !overview.sourceIncomplete && overview.totalNodes > 0;
+  const StatusPillIcon = NODE_STATUS_ICONS[isAllHealthy ? "online" : overview.offlineNodes > 0 ? "offline" : "unknown"];
+  const fleetCounts: NodeStatusCounts = {
+    online: overview.onlineNodes,
+    offline: overview.offlineNodes,
+    standby: overview.standbyNodes,
+    unknown: overview.unknownNodes,
+  };
   const renewalReminders = getRenewalReminders(renewalNodes, Date.now(), {
     requireOnlineForExpired: true,
   });
@@ -456,7 +469,7 @@ function HomeOverviewCards({
                   "aria-controls": "fleet-node-list",
                 } : {})}
                 className={`mao-status-pill ${isAllHealthy ? "is-healthy" : "is-warning"}`}>
-                <span className="mao-status-dot" />
+                <StatusPillIcon size={12} strokeWidth={2.4} aria-hidden="true" />
                 {isAllHealthy
                   ? overview.standbyNodes > 0 ? `状态健康 · 待机 ${overview.standbyNodes}` : "状态健康"
                   : overview.offlineNodes > 0 ? `存在离线 (${overview.offlineNodes})` : overview.sourceIncomplete || overview.unknownNodes > 0 ? "数据待确认" : "未连接"}
@@ -505,34 +518,25 @@ function HomeOverviewCards({
                   {/* 节点展示：达到 51 台时切换为纯无缝一体化进度条，少于 51 台时呈现经典胶囊块 */}
                   {overview.totalNodes >= 51 ? (
                     <div
-                      className="mao-seamless-progress"
+                      className="mao-seamless-progress is-fleet"
                       role="progressbar"
+                      aria-label="服务器在线率"
                       aria-valuenow={Math.round(onlinePct)}
                       aria-valuemin={0}
                       aria-valuemax={100}
-                      title={`在线: ${overview.onlineNodes} 台 (${onlinePct.toFixed(1)}%) · 离线: ${overview.offlineNodes} 台${overview.standbyNodes > 0 ? ` · 待机: ${overview.standbyNodes} 台` : ""}`}
+                      aria-valuetext={FLEET_BAR_ORDER.map((status) => `${NODE_STATUS_LABELS[status]} ${fleetCounts[status]} 台`).join("，")}
+                      title={`在线: ${overview.onlineNodes} 台 (${onlinePct.toFixed(1)}%) · 离线: ${overview.offlineNodes} 台${overview.standbyNodes > 0 ? ` · 待机: ${overview.standbyNodes} 台` : ""}${overview.unknownNodes > 0 ? ` · 待确认: ${overview.unknownNodes} 台` : ""}`}
                     >
-                      <div
-                        className="mao-seamless-segment is-online"
-                        style={{ width: `${(overview.onlineNodes / overview.totalNodes) * 100}%` }}
-                      />
-                      {overview.standbyNodes > 0 && (
+                      {FLEET_BAR_ORDER.filter((status) => fleetCounts[status] > 0).map((status) => (
                         <div
-                          className="mao-seamless-segment is-standby"
-                          style={{ width: `${(overview.standbyNodes / overview.totalNodes) * 100}%` }}
+                          key={status}
+                          className={`mao-seamless-segment is-${status}`}
+                          style={{ width: `${(fleetCounts[status] / overview.totalNodes) * 100}%` }}
                         />
-                      )}
-                      {overview.offlineNodes > 0 && (
-                        <div
-                          className="mao-seamless-segment is-offline"
-                          style={{
-                            width: `${(overview.offlineNodes / overview.totalNodes) * 100}%`,
-                          }}
-                        />
-                      )}
+                      ))}
                     </div>
                   ) : (
-                    <div className="mao-node-blocks" role="presentation">
+                    <div className="mao-node-blocks is-fleet" role="presentation">
                       {overview.totalNodes > 0 ? (
                         Array.from({ length: overview.totalNodes }, (_, i) => {
                           // 在线 → 待机 → 未知 → 故障离线，同 nodeStatus 的三态。
@@ -557,8 +561,8 @@ function HomeOverviewCards({
                       )}
                     </div>
                   )}
-                  <div className="mao-progress-section-footer">
-                    <span>在线 {overview.onlineNodes} 台{overview.standbyNodes > 0 ? ` · 待机 ${overview.standbyNodes} 台` : ""}</span>
+                  <div className="mao-progress-section-footer is-fleet">
+                    <FleetStatusLegend {...fleetCounts} />
                     <span>总计 {overview.totalNodes} 台</span>
                   </div>
                 </div>
@@ -1355,7 +1359,8 @@ export function NodeGrid() {
     return (
       <>
         {homeHeader}
-        <div className="flex h-[40vh] flex-col items-center justify-center gap-2 text-(--text-tertiary)">
+        <div className="fleet-empty flex h-[40vh] flex-col items-center justify-center gap-2 text-(--text-tertiary)">
+          <Orbit className="fleet-empty-icon" size={36} strokeWidth={1.4} aria-hidden="true" />
           <span className="text-[15px]">{partial ? "已响应的站点暂无可见节点" : "尚未连接到任何节点"}</span>
           <span className="text-[12px]">{partial ? "其他站点仍待确认" : "等待后端推送或前往管理后台添加"}</span>
         </div>

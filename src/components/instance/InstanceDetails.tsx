@@ -7,6 +7,7 @@ import {
 } from "@/utils/format";
 import { resolveTrafficUsage } from "@/utils/traffic";
 import { InstancePanel } from "./InstancePanel";
+import { NODE_STATUS_ICONS, NodeStatusBadge } from "@/components/node/NodeStatusBadge";
 import { NODE_STATUS_LABELS, resolveNodeStatus } from "@/utils/nodeStatus";
 
 // Intl.DateTimeFormat 构造开销大，复用一个实例，别每次 metrics 更新都重建
@@ -48,20 +49,33 @@ export function InstanceDetails({
   const lastUpdated =
     metrics.updatedAt > 0 ? TIME_FORMATTER.format(metrics.updatedAt) : "—";
   const trimmedName = meta.name?.trim();
+  const StatusIcon = NODE_STATUS_ICONS[status];
+  const stateNote =
+    status === "online"
+      ? null
+      : status === "unknown"
+        ? `状态待确认，不代表节点离线。${metrics.lastKnownOnline == null ? "" : `上次已知状态：${NODE_STATUS_LABELS[resolveNodeStatus(metrics.lastKnownOnline, meta.standby)]}。`}以下为缓存数据。`
+        : status === "standby"
+          ? "这是允许关机的节点，当前已关机待机（不算故障），以下展示关机前最后一次上报的数据。"
+          : "节点当前离线，以下展示最近一次上报的缓存数据。";
   const panelTitle = trimmedName ? `${trimmedName} 信息` : "实例信息";
 
   return (
     <InstancePanel
       title={panelTitle}
-      titleAction={<InstanceSwitcher currentUuid={uuid} />}
+      titleAction={
+        <>
+          <NodeStatusBadge status={status} showOnline />
+          <InstanceSwitcher currentUuid={uuid} />
+        </>
+      }
       description={
-        isOnline
-          ? undefined
-          : status === "unknown"
-            ? `状态待确认，不代表节点离线。${metrics.lastKnownOnline == null ? "" : `上次已知状态：${NODE_STATUS_LABELS[resolveNodeStatus(metrics.lastKnownOnline, meta.standby)]}。`}以下为缓存数据。`
-          : status === "standby"
-            ? "这是允许关机的节点，当前已关机待机（不算故障），以下展示关机前最后一次上报的数据。"
-            : "节点当前离线，以下展示最近一次上报的缓存数据。"
+        stateNote && (
+          <span className="instance-state-note" data-status={status}>
+            <StatusIcon size={14} strokeWidth={2.2} aria-hidden="true" />
+            <span>{stateNote}</span>
+          </span>
+        )
       }
     >
       <div className="instance-info-groups">

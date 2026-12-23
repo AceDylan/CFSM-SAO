@@ -53,6 +53,19 @@ describe("矩阵开场遵循设备动态效果偏好", () => {
     firstTap();
     expect(container.querySelector(".mao-heatmap-tooltip")?.textContent).toContain("fixture");
   });
+  it.each([
+    ["is-unknown", { online: null }, "状态待确认，不代表节点离线。"],
+    ["is-standby", { online: false, standby: true }, "可关机节点，当前已关机待机，不算故障。"],
+    ["is-offline", { online: false }, "此服务器已失联，请及时排查处理。"],
+  ] as const)("悬浮卡按状态说明 %s，不把待确认说成失联", (className, state, text) => {
+    preference.matches = true;
+    act(() => root.render(<ClusterHeatmap nodes={[{ ...node, ...state }]} onlinePct={0}
+      onlineNodes={0} offlineNodes={0} totalNodes={1} bootAnimation />));
+    firstTap();
+    const hint = container.querySelector(".mao-tooltip-offline-hint");
+    expect(hint?.textContent).toBe(text);
+    expect(hint?.classList.contains(className)).toBe(true);
+  });
   it("无悬停的设备仍可用键盘一次激活定位，不强制触屏的二次点击", () => {
     preference.matches = true;
     const open = vi.fn();

@@ -91,6 +91,46 @@ describe("ClusterHeatmap Component", () => {
     expect(html).toMatch(/待机<\/span><span class="mao-progress-tag-val">1 台/);
   });
 
+  it("四种状态各有图例文字和形状，待确认不写成未知", () => {
+    const html = renderToStaticMarkup(
+      <ClusterHeatmap
+        nodes={[
+          createMockNode({ uuid: "on" }),
+          createMockNode({ uuid: "down", online: false }),
+          createMockNode({ uuid: "off", online: false, standby: true }),
+          createMockNode({ uuid: "wait", online: null }),
+        ]}
+        nameByUuid={new Map([["wait", "Pending Node"]])}
+        onlinePct={50}
+        onlineNodes={1}
+        offlineNodes={1}
+        standbyNodes={1}
+        totalNodes={4}
+      />,
+    );
+    for (const [status, text] of [["online", "在线 1 台"], ["offline", "离线 1 台"], ["standby", "待机 1 台"], ["unknown", "待确认 1 台"]]) {
+      expect(html).toContain(`data-status="${status}" aria-hidden="true"></span><span>${text}</span>`);
+    }
+    expect(html).toContain("Pending Node: 待确认");
+    expect(html).toContain('role="group" aria-label="服务器集群机架热力矩阵"');
+  });
+
+  it("空集群的在线率是「—」，百台时正好一百格且不留空槽", () => {
+    const empty = renderToStaticMarkup(
+      <ClusterHeatmap nodes={[]} onlinePct={0} onlineNodes={0} offlineNodes={0} totalNodes={0} />,
+    );
+    expect(empty).toContain('<span class="mao-progress-big-num">—</span>');
+    expect(empty).not.toContain("NaN");
+
+    const nodes = Array.from({ length: 100 }, (_, i) => createMockNode({ uuid: `n-${i}`, online: i >= 5 }));
+    const full = renderToStaticMarkup(
+      <ClusterHeatmap nodes={nodes} onlinePct={95} onlineNodes={95} offlineNodes={5} totalNodes={100} />,
+    );
+    expect(full.match(/<button[^>]*mao-heatmap-cell/g)).toHaveLength(100);
+    expect(full.match(/mao-heatmap-cell is-offline/g)).toHaveLength(5);
+    expect(full).not.toContain("is-empty-slot");
+  });
+
   it("renders with EVA Unit-01 palette when colorTheme is eva", () => {
     const nodes: HomeNodeSummary[] = [
       createMockNode({ uuid: "node-1", online: true, netDown: 50 * 1024 }),

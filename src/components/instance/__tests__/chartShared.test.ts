@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildLoadTimeRangeOptions,
   buildPingTimeRangeOptions,
+  formatRangeLabel,
 } from "@/components/instance/chartShared";
 
 const ALL_STEPS = [
@@ -45,5 +46,9 @@ describe("detail chart time ranges", () => {
       { label: "12 小时", value: 12 },
       { label: "1 天", value: 24 },
     ]);
+  });
+
+  it("names sub-hour ranges in minutes instead of decimals", () => {
+    expect([0.167, 0.5, 1, 24, 168].map(formatRangeLabel)).toEqual(["10 分钟", "30 分钟", "1 小时", "1 天", "7 天"]);
   });
 });

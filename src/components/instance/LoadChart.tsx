@@ -19,6 +19,7 @@ import {
   CHART_PALETTE,
   createTimeAxisFormatter,
   formatChartCoverageTime,
+  formatRangeLabel,
   getAxisColors,
   toChartSeconds,
   useResponsiveChartSize,
@@ -134,8 +135,7 @@ function downsamplePoints(points: ChartPoint[], limit: number) {
 
 function formatRangeSummary(hours: number) {
   if (hours === 0) return "实时";
-  if (hours % 24 === 0) return `${hours / 24} 天`;
-  return `${hours} 小时`;
+  return formatRangeLabel(hours);
 }
 
 function getSeriesLabel(key: string) {

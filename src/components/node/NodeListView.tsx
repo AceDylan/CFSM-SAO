@@ -10,6 +10,7 @@ import { useMetricColorsVersion } from "@/hooks/useMetricColors";
 import { formatBytes } from "@/utils/format";
 import { speedRateColor } from "@/utils/metricTone";
 import { NODE_STATUS_LABELS } from "@/utils/nodeStatus";
+import { NodeStatusBadge } from "./NodeStatusBadge";
 import { CanvasStrip, fillRoundedRect, safeCanvasColor } from "./CanvasStrip";
 import { LatencyBars } from "./LatencyBars";
 import { HealthBucketTooltip } from "./HealthBucketTooltip";
@@ -298,6 +299,7 @@ const NodeRow = memo(function NodeRow({ uuid }: { uuid: string }) {
             <span className="node-list-name" title={node.name}>
               {node.name}
             </span>
+            <NodeStatusBadge status={status} />
           </div>
           {((isPriceVisible && renewalPrice) || footerTags.length > 0) && (
             <div className="node-list-chips" title={footerTags.length > 0 ? joinTagTitle(footerTags) : undefined}>

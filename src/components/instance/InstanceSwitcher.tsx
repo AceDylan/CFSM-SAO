@@ -159,7 +159,11 @@ export function InstanceSwitcher({ currentUuid }: { currentUuid: string }) {
               >
                 <span className="instance-switcher-dot" data-status={status} aria-hidden />
                 <span className="instance-switcher-name">{node.name}</span>
-                <span className="sr-only">，{statusLabel}</span>
+                {status === "online" ? (
+                  <span className="sr-only">，{statusLabel}</span>
+                ) : (
+                  <span className="instance-switcher-status" data-status={status}>{statusLabel}</span>
+                )}
                 {isActive && <Check size={14} className="instance-switcher-check" aria-hidden />}
               </button>
             );

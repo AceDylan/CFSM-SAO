@@ -10,6 +10,8 @@ import {
   Server,
   Terminal,
   Timer,
+  TriangleAlert,
+  type LucideIcon,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { StatMetricIcon } from "../ui/StatMetricIcon";
@@ -82,6 +84,20 @@ export const OVERVIEW_CARD_TITLES: Record<OverviewCardId, string> = {
   swap: "虚拟内存",
   process: "活跃进程",
   cores: "计算核心",
+};
+
+const CARD_ICONS: Record<OverviewCardId, LucideIcon> = {
+  connections: Network,
+  cpu: Cpu,
+  ram: Layers,
+  disk: HardDrive,
+  uptime: Timer,
+  asset: CircleDollarSign,
+  nodes: Server,
+  bandwidth: Activity,
+  swap: Database,
+  process: Terminal,
+  cores: Cpu,
 };
 
 function formatRebootAgo(seconds: number): { value: string; unit: string; fullText: string } {
@@ -202,8 +218,13 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
   if (liveCards.includes(cardId) && (onlineNodes === 0 ||
     (cardId === "ram" && totalRamTotal <= 0) || (cardId === "disk" && totalDiskTotal <= 0) ||
     (cardId === "bandwidth" && overview?.bandwidthSampleAt === 0))) {
-    return <div data-metric={cardId} {...cardProps}>
-      <div className="mao-stat-head"><span className="mao-stat-label">{OVERVIEW_CARD_TITLES[cardId]}</span></div>
+    return <div data-metric={cardId} data-state="empty" {...cardProps}>
+      <div className="mao-stat-head">
+        <div className="mao-stat-title-wrap">
+          <StatMetricIcon metric={cardId} icon={CARD_ICONS[cardId]} />
+          <span className="mao-stat-label">{OVERVIEW_CARD_TITLES[cardId]}</span>
+        </div>
+      </div>
       <div className="mao-stat-value">—</div>
       <div className="mao-stat-footer"><span className="mao-stat-caption">暂无已确认读数</span></div>
     </div>;
@@ -216,7 +237,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
         <div key="connections" data-metric="connections" {...cardProps}>
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
-              <StatMetricIcon metric="connections" icon={Network} />
+              <StatMetricIcon metric="connections" icon={CARD_ICONS.connections} />
               <span className="mao-stat-label">活跃连接{observedScope}</span>
             </div>
           </div>
@@ -239,7 +260,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
         <div key="cpu" data-metric="cpu" {...cardProps}>
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
-              <StatMetricIcon metric="cpu" icon={Cpu} />
+              <StatMetricIcon metric="cpu" icon={CARD_ICONS.cpu} />
               <span className="mao-stat-label">平均 CPU{observedScope}</span>
             </div>
           </div>
@@ -259,7 +280,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
         <div key="ram" data-metric="ram" {...cardProps}>
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
-              <StatMetricIcon metric="ram" icon={Layers} />
+              <StatMetricIcon metric="ram" icon={CARD_ICONS.ram} />
               <span className="mao-stat-label">内存用量{observedScope}</span>
             </div>
           </div>
@@ -282,7 +303,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
         <div key="disk" data-metric="disk" {...cardProps}>
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
-              <StatMetricIcon metric="disk" icon={HardDrive} />
+              <StatMetricIcon metric="disk" icon={CARD_ICONS.disk} />
               <span className="mao-stat-label">硬盘用量{observedScope}</span>
             </div>
           </div>
@@ -311,7 +332,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
         <div key="uptime" data-metric="uptime" {...cardProps}>
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
-              <StatMetricIcon metric="uptime" icon={Timer} />
+              <StatMetricIcon metric="uptime" icon={CARD_ICONS.uptime} />
               <span className="mao-stat-label">最近重启</span>
             </div>
           </div>
@@ -357,7 +378,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
         >
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
-              <StatMetricIcon metric="asset" icon={CircleDollarSign} />
+              <StatMetricIcon metric="asset" icon={CARD_ICONS.asset} />
               <span className="mao-stat-label">资产总值</span>
             </div>
             {showDetailButton && (
@@ -377,12 +398,17 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
 
     case "nodes":
       return (
-        <div key="nodes" data-metric="nodes" {...cardProps}>
+        <div key="nodes" data-metric="nodes" data-state={offlineNodes > 0 ? "alert" : undefined} {...cardProps}>
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
-              <StatMetricIcon metric="nodes" icon={Server} />
+              <StatMetricIcon metric="nodes" icon={CARD_ICONS.nodes} />
               <span className="mao-stat-label">节点在线</span>
             </div>
+            {offlineNodes > 0 && (
+              <span className="mao-stat-alert" role="img" aria-label={`${offlineNodes} 台离线`}>
+                <TriangleAlert size={14} strokeWidth={2.2} aria-hidden="true" />
+              </span>
+            )}
           </div>
           <div className="mao-stat-value">
             {onlinePct === null ? "—" : <>{onlinePct.toFixed(1)} <span className="mao-stat-unit">%</span></>}
@@ -403,7 +429,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
         <div key="bandwidth" data-metric="bandwidth" {...cardProps}>
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
-              <StatMetricIcon metric="bandwidth" icon={Activity} />
+              <StatMetricIcon metric="bandwidth" icon={CARD_ICONS.bandwidth} />
               <span className="mao-stat-label">实时带宽{observedScope}</span>
             </div>
           </div>
@@ -426,7 +452,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
         <div key="swap" data-metric="swap" {...cardProps}>
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
-              <StatMetricIcon metric="swap" icon={Database} />
+              <StatMetricIcon metric="swap" icon={CARD_ICONS.swap} />
               <span className="mao-stat-label">虚拟内存{observedScope}</span>
             </div>
           </div>
@@ -455,7 +481,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
         <div key="process" data-metric="process" {...cardProps}>
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
-              <StatMetricIcon metric="process" icon={Terminal} />
+              <StatMetricIcon metric="process" icon={CARD_ICONS.process} />
               <span className="mao-stat-label">活跃进程{observedScope}</span>
             </div>
           </div>
@@ -475,7 +501,7 @@ export const OverviewStatCard: React.FC<OverviewStatCardProps> = ({
         <div key="cores" data-metric="cores" {...cardProps}>
           <div className="mao-stat-head">
             <div className="mao-stat-title-wrap">
-              <StatMetricIcon metric="cores" icon={Cpu} />
+              <StatMetricIcon metric="cores" icon={CARD_ICONS.cores} />
               <span className="mao-stat-label">计算核心</span>
             </div>
           </div>

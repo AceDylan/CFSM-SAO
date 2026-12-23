@@ -25,7 +25,7 @@ export interface StatMetricIconProps {
 /**
  * 标准化指标卡片图标组件
  * - 深色模式：呈现 HUD 科技感微发光阴影与微底框
- * - 浅色模式：保持无微底框状态，颜色与深色模式 100% 同频对应
+ * - 浅色模式：指标色的浅底小方块，不发光；颜色与深色模式 100% 同频对应
  */
 export function StatMetricIcon({
   metric,

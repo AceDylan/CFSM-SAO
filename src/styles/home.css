@@ -443,15 +443,15 @@
   --current-metric-color: var(--metric-ping-color, #38bdf8);
 }
 
-/* 浅色模式：保持无微底框状态 (纯矢量图标，颜色与深色模式保持 100% 同步对应) */
-:root:not([data-appearance="dark"]) .mao-stat-icon-hud {
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  width: auto;
-  height: auto;
-  min-width: 0;
-  border-radius: 0;
+/* 浅色模式：指标色的浅底小方块，不发光。手机一行三张放不下，只留图标。 */
+@media (min-width: 561px) {
+  :root:not([data-appearance="dark"]) .mao-stat-icon-hud {
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--current-metric-color) 10%, transparent);
+  }
 }
 
 /* 深色模式：启用 HUD 科技感微底框与发光阴影 */
@@ -505,6 +505,12 @@
 
 .mao-stat-action:hover {
   opacity: 1;
+}
+
+.mao-stat-alert {
+  display: inline-flex;
+  flex: none;
+  color: var(--status-error);
 }
 
 .mao-stat-value {
@@ -831,6 +837,93 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
   background: color-mix(in srgb, var(--status-standby) 45%, transparent);
 }
 
+/* 状态形状（深浅色共用）：实心 = 在线，斜纹 = 故障离线，实线空心 = 待机，虚线空心 = 待确认。
+   只写在 .is-fleet 下：域名监控借用同样的小方块画剩余天数，不能跟着变。 */
+.mao-node-blocks.is-fleet .mao-node-block.is-offline,
+.mao-seamless-progress.is-fleet .mao-seamless-segment.is-offline,
+.mao-progress-section .fleet-mark[data-status="offline"] {
+  background: repeating-linear-gradient(135deg, var(--status-error) 0 3px, color-mix(in srgb, var(--status-error) 38%, #ffffff) 3px 4.5px);
+}
+
+.mao-seamless-progress.is-fleet .mao-seamless-segment.is-standby,
+.fleet-mark[data-status="standby"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--status-standby);
+}
+
+.mao-node-blocks.is-fleet .mao-node-block.is-unknown,
+.mao-seamless-progress.is-fleet .mao-seamless-segment.is-unknown,
+.fleet-mark[data-status="unknown"] {
+  box-sizing: border-box;
+  border: 1px dashed var(--text-tertiary);
+  background: transparent;
+}
+
+/* 百台里只有一两台异常时，段宽按比例会细到看不见。 */
+.mao-seamless-progress.is-fleet .mao-seamless-segment:not(.is-online) {
+  min-width: 6px;
+}
+
+.fleet-legend,
+.fleet-legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.fleet-legend {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fleet-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.mao-progress-section-footer.is-fleet {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.mao-progress-section-footer.is-fleet > :last-child {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.fleet-mark {
+  position: relative;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+
+.fleet-mark[data-status="online"] {
+  background: var(--fleet-online, var(--status-success));
+}
+
+.mao-progress-container[data-palette="eva"] {
+  --fleet-online: #7c3aed;
+}
+
+:root[data-appearance="dark"] .mao-progress-container[data-palette="eva"] {
+  --fleet-online: #00ff66;
+}
+
+.mao-progress-container[data-palette="divergence"] {
+  --fleet-online: #ea580c;
+}
+
+:root[data-appearance="dark"] .mao-progress-container[data-palette="divergence"] {
+  --fleet-online: #ff7700;
+}
+
 /* EVA 初号机：集群状态经典模式在线指示条（浅色模式使用初号机经典紫，深色模式保持荧光绿高亮） */
 .mao-progress-container[data-palette="eva"] .mao-node-block.is-online,
 .mao-progress-container[data-palette="eva"] .mao-seamless-segment.is-online {
@@ -1118,6 +1211,52 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
 
 .mao-heatmap-cell.is-unknown {
   background: color-mix(in srgb, var(--text-tertiary) 20%, transparent);
+}
+
+.mao-heatmap-cell.is-unknown:not(.is-sao-pixel):not(.is-sao-beam):not(.is-sao-bg):not(.is-sao-unlit) {
+  border: 1px dashed var(--text-tertiary);
+}
+
+/* 离线方块与图例画白色 ×：和高吞吐的橙色只差色相，百台里靠颜色找不出来。
+   ::after 已是选中外框，所以用 ::before；开场点阵动画期间不画。 */
+.mao-heatmap-cell.is-offline::before,
+.mao-matrix-section .fleet-mark[data-status="offline"]::before {
+  content: "";
+  position: absolute;
+  inset: 18%;
+  background:
+    linear-gradient(45deg, transparent calc(50% - 1px), #ffffff calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)),
+    linear-gradient(-45deg, transparent calc(50% - 1px), #ffffff calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px));
+  pointer-events: none;
+}
+
+.mao-matrix-section .fleet-mark[data-status="offline"] {
+  background: var(--status-error);
+}
+
+/* 矩阵里在线方块按吞吐分三色，图例的「在线」跟着画三色。 */
+.mao-matrix-section {
+  --fleet-online: linear-gradient(90deg, #34d399 0 33%, #10b981 33% 67%, #f59e0b 67%);
+}
+
+.mao-matrix-section[data-palette="eva"] {
+  --fleet-online: linear-gradient(90deg, #7c3aed 0 33%, #00ff66 33% 67%, #f97316 67%);
+}
+
+.mao-matrix-section[data-palette="divergence"] {
+  --fleet-online: linear-gradient(90deg, #6b2f0a 0 33%, #ff7700 33% 67%, #facc15 67%);
+}
+
+:root:not([data-appearance="dark"]) .mao-matrix-section[data-palette="divergence"] {
+  --fleet-online: linear-gradient(90deg, #fdba74 0 33%, #f97316 33% 67%, #ea580c 67%);
+}
+
+.mao-matrix-section .fleet-mark[data-status="offline"]::before {
+  inset: 1px;
+}
+
+.mao-heatmap-grid.is-booting .mao-heatmap-cell::before {
+  content: none;
 }
 
 /* 待机方块：中性空心、不闪烁（故障离线才是红色呼吸）。 */
@@ -1739,6 +1878,11 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
   color: var(--status-standby);
 }
 
+.mao-tooltip-offline-hint.is-unknown,
+:root[data-appearance="dark"] .mao-tooltip-offline-hint.is-unknown {
+  color: var(--text-secondary);
+}
+
 .mao-tooltip-tip {
   margin-top: 4px;
   padding-top: 3px;
@@ -1948,6 +2092,16 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
+}
+
+.mao-chart-waiting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  pointer-events: none;
 }
 
 /* 实时图表节点悬浮详情卡片 */
@@ -3887,13 +4041,13 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
   pointer-events: none;
 }
 
-/* 弧线渐变在 SVG 里写的是深色用的霓虹色；浅色收成蓝 → 靛一个色系。 */
+/* 弧线渐变在 SVG 里写的是深色用的霓虹色；浅色收成靛蓝一个色系。 */
 :root:not([data-appearance="dark"]) .hub-core stop:nth-child(1) {
-  stop-color: #2f5be0;
+  stop-color: #4338ca;
 }
 
 :root:not([data-appearance="dark"]) .hub-core stop:nth-child(2) {
-  stop-color: #6a5be8;
+  stop-color: #6d5ee8;
 }
 
 :root:not([data-appearance="dark"]) .hub-core stop:nth-child(3) {

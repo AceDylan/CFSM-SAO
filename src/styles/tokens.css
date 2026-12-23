@@ -5,25 +5,25 @@
    重新声明 token、把写在 <html> 上的自定义配色覆盖给“盖住”（大卡文字/图标曾因此不生效）。 */
 :root,
 :root[data-appearance="light"] {
-  /* 浅色「瓷白」：冷白底、实白卡片、发丝边 + 轻阴影，和 Bookmark Hub、聊天、笔记、网关的浅色同一组值。 */
-  --bg-0: #f5f7fc;
-  --surface-bg: #f5f7fc;
+  /* 浅色：引用 --sc-* 的令牌取自下方的 Starcore Light；深色块对它们都有重新定义，所以深色下不会落空。 */
+  --bg-0: var(--sc-bg);
+  --surface-bg: var(--sc-bg);
 
-  --surface: #ffffff;
+  --surface: var(--sc-surface);
   --surface-elev: #f1f4fa;
-  --surface-sunken: #f5f7fc;
+  --surface-sunken: var(--sc-bg);
 
-  --border: rgba(22, 34, 66, 0.09);
-  --border-subtle: rgba(22, 34, 66, 0.06);
+  --border: var(--sc-border);
+  --border-subtle: color-mix(in srgb, var(--sc-border) 70%, transparent);
   --border-strong: rgba(22, 34, 66, 0.16);
-  --hairline: rgba(22, 34, 66, 0.08);
+  --hairline: color-mix(in srgb, var(--sc-border) 70%, transparent);
 
   --card-shadow: 0 1px 2px rgba(18, 28, 60, 0.04), 0 8px 24px -12px rgba(18, 28, 60, 0.12);
   --card-shadow-hover: 0 1px 2px rgba(18, 28, 60, 0.05), 0 16px 34px -14px rgba(18, 28, 60, 0.18);
 
-  --text-primary: #15171e;
-  --text-secondary: #434a5c;
-  --text-tertiary: #626a7e;
+  --text-primary: var(--sc-text);
+  --text-secondary: #3c4a62;
+  --text-tertiary: var(--sc-muted);
   --text-on-strong: #ffffff;
 
   --fill-secondary: rgba(22, 34, 66, 0.07);
@@ -66,10 +66,10 @@
   --latency-elevated: #e2a928;
   --latency-critical: #dc2626;
   /* 品牌强调色,Spinner 转动弧、ThemeManage 复选框等引用。 */
-  --accent-500: #3b82f6;
+  --accent-500: var(--sc-accent);
   /* 品牌深调:比 --accent-500 更沉、微偏靛,只用于主 CTA / 报头 / 激活态渐变的暗端,
-     让品牌蓝有「azure→indigo」的体积感而非一块平涂色。数据色(--progress-cpu 等)不受影响。 */
-  --accent-strong: #2f5be0;
+     让品牌色有体积感而非一块平涂色。数据色(--progress-cpu 等)不受影响。 */
+  --accent-strong: #3730a3;
   /* 速率热力四档(现实可见区间):B/s 超低速绿 → KB/s 低速琥珀 → MB/s 高速橙 → GB/s 及以上 急速红。 */
   --speed-idle: #3aa76a;
   --speed-low: #d9992b;
@@ -147,9 +147,33 @@
   --tag-sand-bg: rgba(128, 120, 105, 0.14);
   --tag-sand-fg: #5f5b52;
 
-  --ring: rgba(59, 130, 246, 0.35);
+  --ring: var(--sc-focus);
 
   --canvas-glow: none;
+}
+
+/* Starcore Light v1：Bookmark Hub、聊天、笔记、网关与本站的浅色共用同一组取值（各自定义，不共享运行时代码）。
+   只在浅色下存在；其余是只有浅色才需要的文字色，以及组件里引用过却一直没有定义的变量。 */
+:root:not([data-appearance="dark"]) {
+  --sc-bg: #F5F7FC;
+  --sc-surface: #FFFFFF;
+  --sc-text: #18233A;
+  --sc-muted: #52627A;
+  --sc-border: #DCE4F0;
+  --sc-accent: #4338CA;
+  --sc-focus: #4338CA;
+  --sc-radius-card: 16px;
+  --sc-radius-control: 10px;
+
+  /* 状态色当小字用时对比不够，浅色另给一档深的；底色和描边仍用原状态色。 */
+  --status-success-text: #1b6f44;
+  --status-warning-text: #8a5200;
+  --status-error-text: #b42318;
+
+  --accent: var(--sc-accent);
+  --theme-accent: var(--sc-accent);
+  --text-muted: var(--text-tertiary);
+  --input-bg: var(--sc-surface);
 }
 
 :root[data-appearance="dark"] {

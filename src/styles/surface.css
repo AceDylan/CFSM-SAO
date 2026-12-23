@@ -1575,14 +1575,47 @@
   background: var(--status-online);
 }
 
-.instance-switcher-dot[data-status="offline"] {
-  background: var(--status-offline);
-}
-
 /* 待机：空心中性色，和故障离线分开。 */
 .instance-switcher-dot[data-status="standby"] {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--status-standby);
+}
+
+/* 故障离线是方的、待确认是虚线圈，配合右侧文字，不只靠颜色。 */
+.instance-switcher-dot[data-status="offline"] {
+  border-radius: 1.5px;
+  background: var(--status-error);
+}
+
+.instance-switcher-dot[data-status="unknown"] {
+  border: 1.5px dashed var(--text-tertiary);
+  background: transparent;
+}
+
+.instance-switcher-status {
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+.instance-switcher-status[data-status="offline"] {
+  color: var(--status-error-text, var(--status-error));
+}
+
+.instance-state-note {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  line-height: 1.5;
+}
+
+.instance-state-note > svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.instance-state-note[data-status="offline"] > svg {
+  color: var(--status-error-text, var(--status-error));
 }
 
 .instance-switcher-name {

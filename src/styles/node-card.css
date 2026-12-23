@@ -77,7 +77,10 @@
 }
 
 .node-state-badge {
+  display: inline-flex;
   flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
   padding: 2px 5px;
   border-radius: 5px;
   background: var(--tag-gray-bg);
@@ -85,6 +88,16 @@
   font-size: 11px;
   line-height: 1.3;
   white-space: nowrap;
+}
+
+.node-state-badge[data-status="offline"] {
+  background: var(--tag-red-bg);
+  color: var(--tag-red-fg);
+}
+
+.node-state-badge[data-status="online"] {
+  background: var(--tag-green-bg);
+  color: var(--tag-green-fg);
 }
 
 .server-card-content {

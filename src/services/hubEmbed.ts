@@ -1,4 +1,5 @@
 import { applyEmbeddedAppearance } from "@/hooks/usePreferences";
+import { answerDesign } from "@/services/hubDesign";
 import { setRealtimeHostPaused } from "@/services/wsStore";
 
 /** 唯一允许嵌入本站的 Bookmark Hub；后端用 frame-ancestors 强制同一个来源。 */
@@ -104,6 +105,9 @@ export function handleHubMessage(event: Pick<MessageEvent, "source" | "origin" |
     if (theme) applyHubTheme(theme);
   } else if (data.type === "beacon" && Number.isSafeInteger(data.id)) {
     void answerBeacon(data.id as number, data.wait, event.origin);
+  } else if (data.type === "design") {
+    const answer = answerDesign(data);
+    if (answer) window.parent.postMessage({ source: "cfsm", ...answer }, event.origin);
   }
 }
 

@@ -18,16 +18,17 @@ const shared = block(':root,\n:root[data-appearance="light"]');
 const light = block('\n:root:not([data-appearance="dark"])');
 const dark = block(':root[data-appearance="dark"]');
 
-describe("Starcore Light v1", () => {
-  it("九个共享令牌与跨项目约定一致，且只在浅色下定义", () => {
+describe("Starcore Light v2", () => {
+  it("十个共享令牌与跨项目约定一致，且只在浅色下定义", () => {
     expect(Object.fromEntries([...light].filter(([name]) => name.startsWith("--sc-")))).toEqual({
-      "--sc-bg": "#F5F7FC",
+      "--sc-bg": "#F5F6F9",
       "--sc-surface": "#FFFFFF",
-      "--sc-text": "#18233A",
-      "--sc-muted": "#52627A",
-      "--sc-border": "#DCE4F0",
-      "--sc-accent": "#4338CA",
-      "--sc-focus": "#4338CA",
+      "--sc-text": "#131D33",
+      "--sc-muted": "#525E76",
+      "--sc-border": "#DFE4ED",
+      "--sc-accent": "#1F3F8F",
+      "--sc-focus": "#1F3F8F",
+      "--sc-gold": "#B8924F",
       "--sc-radius-card": "16px",
       "--sc-radius-control": "10px",
     });

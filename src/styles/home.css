@@ -4049,17 +4049,17 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
   pointer-events: none;
 }
 
-/* 弧线渐变在 SVG 里写的是深色用的霓虹色；浅色收成靛蓝一个色系。 */
+/* 弧线渐变在 SVG 里写的是深色用的霓虹色；浅色收成蓝宝石一个色系。 */
 :root:not([data-appearance="dark"]) .hub-core stop:nth-child(1) {
-  stop-color: #4338ca;
+  stop-color: #1f3f8f;
 }
 
 :root:not([data-appearance="dark"]) .hub-core stop:nth-child(2) {
-  stop-color: #6d5ee8;
+  stop-color: #3f6bc9;
 }
 
 :root:not([data-appearance="dark"]) .hub-core stop:nth-child(3) {
-  stop-color: #b3a6fa;
+  stop-color: #b4c5e8;
 }
 
 :root[data-appearance="dark"] .hub-core {

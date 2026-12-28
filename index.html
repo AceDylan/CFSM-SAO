@@ -12,7 +12,7 @@
     <meta
       name="keywords"
       content="CFSM-Theme-SAO, CF-Server-Monitor, SAO, server monitor, real-time server status, server performance dashboard" />
-    <meta name="theme-color" content="#f5f7fc" />
+    <meta name="theme-color" content="#f5f6f9" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -169,7 +169,7 @@
         document.documentElement.dataset.appearance = resolved;
         document.documentElement.style.colorScheme = resolved;
         const isDark = resolved === "dark";
-        const color = isDark ? "#09090b" : "#f5f7fc";
+        const color = isDark ? "#09090b" : "#f5f6f9";
         document.documentElement.style.backgroundColor = color;
         const metas = document.querySelectorAll('meta[name="theme-color"]');
         metas.forEach((el) => el.remove());
@@ -214,8 +214,8 @@
       .sk-home {
         --sk-surface: #ffffff;
         --sk-card: #ffffff;
-        --sk-inset: #f5f7fc;
-        --sk-border: #dce4f0;
+        --sk-inset: #f5f6f9;
+        --sk-border: #dfe4ed;
         --sk-fill: #e8edf6;
         --sk-radius: 16px;
       }
@@ -370,7 +370,7 @@
         border: 1px solid var(--sk-border);
         border-radius: 10px;
         background: var(--sk-card);
-        color: #52627a;
+        color: #525e76;
         font: 13px/1.5 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
         visibility: hidden;
         animation: boot-slow 0s linear 12s forwards;

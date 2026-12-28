@@ -1,9 +1,18 @@
-/* Starcore Light v1 的组件样式：只管浅色，令牌在 tokens.css。
+/* Starcore Light v2 的组件样式：只管浅色，令牌在 tokens.css。
 
    - 每条规则都以同一个 :where() 前缀开头。:where() 不增加优先级，本文件靠最后导入取胜，
      不会压掉原有的状态与场景规则（图表聚焦、Hub 内嵌布局、开场动画）；原规则优先级更高时照抄原选择器。
    - 排在最后，同优先级会赢过原来的 @media / @container：凡是改尺寸、列数、字号，都自带断点条件。
    - 深色不受影响；去掉 index.css 里的导入即可整体回退。 */
+
+/* 页面底：几张极大的白瓷圆盘从上方叠下来，盘缘一道很软的影子（同 Hub 的白昼底图）。静态、不跟着滚动。 */
+:where(:root:not([data-appearance="dark"])) body {
+  background-image:
+    radial-gradient(circle at 50% -86vh, transparent 110vh, rgb(31 63 143 / 0.042) calc(110vh + 1px), rgb(31 63 143 / 0.017) 116vh, transparent 128vh),
+    radial-gradient(circle at 50% -86vh, transparent 138vh, rgb(31 63 143 / 0.034) calc(138vh + 1px), rgb(31 63 143 / 0.014) 144vh, transparent 158vh),
+    radial-gradient(circle at 50% -86vh, transparent 174vh, rgb(31 63 143 / 0.026) calc(174vh + 1px), rgb(31 63 143 / 0.01) 180vh, transparent 196vh);
+  background-attachment: fixed;
+}
 
 /* ── 层级：页面底 → 白色外框与卡片 → 卡内分区 ── */
 :where(:root:not([data-appearance="dark"])) .mao-top-nav-bar {
@@ -58,10 +67,10 @@
   --sc-orbit-x: 59%;
   --sc-orbit-y: 0px;
   background:
-    radial-gradient(circle at var(--sc-orbit-x) var(--sc-orbit-y), transparent 121px, rgb(67 56 202 / 0.1) 122px 123px, transparent 124px),
-    radial-gradient(circle at var(--sc-orbit-x) var(--sc-orbit-y), transparent 177px, rgb(67 56 202 / 0.08) 178px 179px, transparent 180px),
-    radial-gradient(circle at var(--sc-orbit-x) var(--sc-orbit-y), transparent 245px, rgb(67 56 202 / 0.05) 246px 247px, transparent 248px),
-    radial-gradient(circle at var(--sc-orbit-x) var(--sc-orbit-y), rgb(67 56 202 / 0.09), transparent 260px);
+    radial-gradient(circle at var(--sc-orbit-x) var(--sc-orbit-y), transparent 121px, rgb(31 63 143 / 0.1) 122px 123px, transparent 124px),
+    radial-gradient(circle at var(--sc-orbit-x) var(--sc-orbit-y), transparent 177px, rgb(31 63 143 / 0.08) 178px 179px, transparent 180px),
+    radial-gradient(circle at var(--sc-orbit-x) var(--sc-orbit-y), transparent 245px, rgb(31 63 143 / 0.05) 246px 247px, transparent 248px),
+    radial-gradient(circle at var(--sc-orbit-x) var(--sc-orbit-y), rgb(31 63 143 / 0.09), transparent 260px);
 }
 
 :where(:root:not([data-appearance="dark"])) .mao-dashboard-hero::before {
@@ -229,10 +238,51 @@
 
 /* ── Hub 星核 ── */
 :where(:root:not([data-appearance="dark"])) .hub-core {
-  --hub-core-cyan: #4338ca;
-  --hub-core-violet: #6d5ee8;
-  --hub-core-glow: rgb(67 56 202 / 0.18);
-  --hub-core-text: #2e2a78;
+  --hub-core-cyan: #1f3f8f;
+  --hub-core-violet: #3f6bc9;
+  --hub-core-glow: rgb(31 63 143 / 0.18);
+  --hub-core-text: #131d33;
+  --hub-core-magenta: #b91c2e;
+}
+
+/* 浅色的星核是一只白瓷表盘（同 Hub 首页）：::before 是刻度表座，__body 是盘面，盘缘一圈香槟金、一粒缓行的金点。
+   整点刻度香槟金，其余蓝宝石；扫描扇面、虚线环和光弧在亮底上像划痕，不画。外框尺寸不变，Hub 的光圈仍落在它上面。 */
+:where(:root:not([data-appearance="dark"])) .hub-core::before {
+  content: "";
+  position: absolute;
+  inset: 1%;
+  border-radius: 50%;
+  background: linear-gradient(#ffffff, #eaeef6);
+  box-shadow: 0 0 0 1px rgb(31 63 143 / 0.18), 0 18px 40px -14px rgb(19 29 51 / 0.28), 0 4px 10px -4px rgb(19 29 51 / 0.12);
+}
+
+:where(:root:not([data-appearance="dark"])) .hub-core__body {
+  inset: 10.5%;
+  background: radial-gradient(circle at 50% 32%, #ffffff 62%, #f3f6fb);
+  box-shadow: 0 0 0 1px rgb(31 63 143 / 0.24), 0 0 0 4px #f6f8fb, 0 0 0 5px color-mix(in srgb, var(--sc-gold) 70%, transparent), 0 6px 14px -4px rgb(19 29 51 / 0.16);
+}
+
+:where(:root:not([data-appearance="dark"])) .hub-core__sweep,
+:where(:root:not([data-appearance="dark"])) .hub-core__dash,
+:where(:root:not([data-appearance="dark"])) .hub-core__arcs,
+:where(:root:not([data-appearance="dark"])) .hub-core__orbit:not(.is-slow) {
+  display: none;
+}
+
+:where(:root:not([data-appearance="dark"])) .hub-core__ticks {
+  opacity: 1;
+  stroke: rgb(31 63 143 / 0.34);
+  animation: none;
+}
+
+:where(:root:not([data-appearance="dark"])) .hub-core__ticks .is-major {
+  stroke: var(--sc-gold);
+  stroke-width: 2.4;
+}
+
+:where(:root:not([data-appearance="dark"])) .hub-core__orbit.is-slow {
+  fill: var(--sc-gold);
+  filter: none;
 }
 
 :where(:root:not([data-appearance="dark"])) .hub-core__read span {
@@ -386,7 +436,7 @@
 }
 
 :where(:root:not([data-appearance="dark"])) .mao-legend-box {
-  border-color: rgb(24 35 58 / 0.4);
+  border-color: rgb(19 29 51 / 0.4);
 }
 
 :where(:root:not([data-appearance="dark"])) .fleet-mark[data-status="standby"],

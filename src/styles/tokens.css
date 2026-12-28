@@ -69,7 +69,7 @@
   --accent-500: var(--sc-accent);
   /* 品牌深调:比 --accent-500 更沉、微偏靛,只用于主 CTA / 报头 / 激活态渐变的暗端,
      让品牌色有体积感而非一块平涂色。数据色(--progress-cpu 等)不受影响。 */
-  --accent-strong: #3730a3;
+  --accent-strong: #16306f;
   /* 速率热力四档(现实可见区间):B/s 超低速绿 → KB/s 低速琥珀 → MB/s 高速橙 → GB/s 及以上 急速红。 */
   --speed-idle: #3aa76a;
   --speed-low: #d9992b;
@@ -100,10 +100,10 @@
   --tag-purple-fg: #7c3aed;
   --tag-violet-bg: rgba(124, 58, 237, 0.12);
   --tag-violet-fg: #6d28d9;
-  --tag-iris-bg: rgba(99, 102, 241, 0.12);
-  --tag-iris-fg: #4f46e5;
-  --tag-indigo-bg: rgba(79, 70, 229, 0.12);
-  --tag-indigo-fg: #4338ca;
+  --tag-iris-bg: rgba(63, 107, 201, 0.12);
+  --tag-iris-fg: #2c55b0;
+  --tag-indigo-bg: rgba(44, 85, 176, 0.12);
+  --tag-indigo-fg: #1f3f8f;
   --tag-blue-bg: rgba(37, 99, 235, 0.12);
   --tag-blue-fg: #1d4ed8;
   --tag-cyan-bg: rgba(8, 145, 178, 0.14);
@@ -152,16 +152,17 @@
   --canvas-glow: none;
 }
 
-/* Starcore Light v1：Bookmark Hub、聊天、笔记、网关与本站的浅色共用同一组取值（各自定义，不共享运行时代码）。
+/* Starcore Light v2：Bookmark Hub、聊天、笔记、网关与本站的浅色共用同一组取值（各自定义，不共享运行时代码）。
    只在浅色下存在；其余是只有浅色才需要的文字色，以及组件里引用过却一直没有定义的变量。 */
 :root:not([data-appearance="dark"]) {
-  --sc-bg: #F5F7FC;
+  --sc-bg: #F5F6F9;
   --sc-surface: #FFFFFF;
-  --sc-text: #18233A;
-  --sc-muted: #52627A;
-  --sc-border: #DCE4F0;
-  --sc-accent: #4338CA;
-  --sc-focus: #4338CA;
+  --sc-text: #131D33;
+  --sc-muted: #525E76;
+  --sc-border: #DFE4ED;
+  --sc-accent: #1F3F8F;
+  --sc-focus: #1F3F8F;
+  --sc-gold: #B8924F; /* 只做装饰细线：不当文字色、不表示状态 */
   --sc-radius-card: 16px;
   --sc-radius-control: 10px;
 

@@ -55,7 +55,7 @@ describe("首屏外观", () => {
       embedded: true, sessionTheme: "dark", local: { appearance: '"dark"' },
     });
     expect(root.dataset).toMatchObject({ appearance: "light", embed: "hub", boot: "home" });
-    expect(root.style.backgroundColor).toBe("#f5f7fc");
+    expect(root.style.backgroundColor).toBe("#f5f6f9");
     expect(local.setItem).not.toHaveBeenCalled();
     expect(session.setItem).not.toHaveBeenCalled();
   });

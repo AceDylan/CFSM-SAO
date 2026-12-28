@@ -636,3 +636,132 @@
 :where(:root:not([data-appearance="dark"])) .domain-watch-row[data-issue] {
   border-color: transparent;
 }
+
+/* ── v4：逐页收口。资产页、节点详情、404 各有一块蓝宝石作重心，其余退成安静的白。 ── */
+:where(:root:not([data-appearance="dark"])) .assets-hero {
+  border-color: transparent;
+  border-radius: 20px;
+  background:
+    radial-gradient(circle at 44% 122%, transparent 119px, rgb(233 211 162 / 0.5) 120px, transparent 121.5px),
+    radial-gradient(circle at 44% 122%, transparent 203px, rgb(255 255 255 / 0.16) 204px, transparent 205.5px),
+    radial-gradient(circle at 44% 122%, transparent 311px, rgb(255 255 255 / 0.1) 312px, transparent 313.5px),
+    radial-gradient(70% 150% at 88% 0%, rgb(127 156 216 / 0.3), transparent 62%),
+    linear-gradient(112deg, #24489f 0%, #1f3f8f 34%, #142c69 74%, #0f2157 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 1px 2px rgb(19 29 51 / 0.1), 0 24px 40px -28px rgb(16 36 90 / 0.8);
+}
+
+:where(:root:not([data-appearance="dark"])) .assets-hero-mark {
+  display: none;
+}
+
+:where(:root:not([data-appearance="dark"])) .assets-hero .assets-eyebrow {
+  color: #f3e3c3;
+}
+
+:where(:root:not([data-appearance="dark"])) .assets-hero :is(.assets-hero-value, .assets-ledger-row dd) {
+  color: #ffffff;
+}
+
+:where(:root:not([data-appearance="dark"])) .assets-hero .assets-hero-value {
+  font-weight: 500;
+  letter-spacing: -0.04em;
+}
+
+:where(:root:not([data-appearance="dark"])) .assets-hero :is(.assets-hero-currency, .assets-hero-frac, .assets-hero-value.is-pending, .assets-ledger-row dt) {
+  color: #d5dff3;
+  font-weight: 500;
+}
+
+:where(:root:not([data-appearance="dark"])) .assets-hero .assets-ledger-row {
+  border-top-color: rgb(255 255 255 / 0.14);
+}
+
+:where(:root:not([data-appearance="dark"])) .assets-hero .assets-ledger-row dd {
+  font-weight: 600;
+}
+
+/* 问候里的名字：扫光和余辉只在墨色、蓝宝石、香槟金之间走，不用彩虹 */
+:where(:root:not([data-appearance="dark"])) .mao-hero-greeting .dia-text-reveal-once {
+  background-image: linear-gradient(110deg, currentColor 0%, currentColor 25%, #3f6bc9 40%, #b8924f 50%, #1f3f8f 60%, currentColor 75%, currentColor 100%);
+}
+
+:where(:root:not([data-appearance="dark"])) .mao-hero-greeting .aurora-text-layer-animated {
+  background-image: linear-gradient(135deg, #1f3f8f 0%, #3f6bc9 34%, #142c69 68%, #1f3f8f 100%);
+}
+
+/* 节点详情：第一块面板的标题行换成蓝宝石条，节点名和切换器都在上面 */
+:where(:root:not([data-appearance="dark"])) .instance-panel:has(> .instance-info-groups) > .instance-panel-header {
+  margin: -16px -16px 14px;
+  border-radius: 19px 19px 0 0;
+  background:
+    radial-gradient(circle at 78% 190%, transparent 119px, rgb(233 211 162 / 0.45) 120px, transparent 121.5px),
+    radial-gradient(circle at 78% 190%, transparent 203px, rgb(255 255 255 / 0.14) 204px, transparent 205.5px),
+    linear-gradient(112deg, #24489f 0%, #1f3f8f 34%, #142c69 74%, #0f2157 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18);
+  padding: 16px 20px;
+}
+
+:where(:root:not([data-appearance="dark"])) .instance-panel:has(> .instance-info-groups) .instance-panel-title {
+  color: #ffffff;
+  font-size: 18px;
+}
+
+:where(:root:not([data-appearance="dark"])) .instance-panel:has(> .instance-info-groups) :is(.instance-panel-description, .instance-state-note) {
+  color: #d5dff3;
+}
+
+:where(:root:not([data-appearance="dark"])) .instance-panel:has(> .instance-info-groups) .instance-switcher-trigger {
+  color: #ffffff;
+}
+
+:where(:root:not([data-appearance="dark"])) .instance-panel:has(> .instance-info-groups) .instance-switcher-trigger:is(:hover, [aria-expanded="true"]) {
+  background: rgb(255 255 255 / 0.16);
+  color: #ffffff;
+}
+
+:where(:root:not([data-appearance="dark"])) .instance-progress-fill {
+  background: linear-gradient(90deg, #3f6bc9, #1f3f8f);
+}
+
+/* 404：数字落在一只表盘里 */
+:where(:root:not([data-appearance="dark"])) .not-found-code {
+  display: grid;
+  width: 208px;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 50%;
+  background:
+    radial-gradient(90% 60% at 50% 6%, rgb(255 255 255 / 0.2), transparent 62%),
+    radial-gradient(circle closest-side, #2b51a6 0%, #1f3f8f 40%, #142c69 76%, #0b1a42 100%);
+  box-shadow: 0 0 0 1px #b8924f, 0 0 0 12px #ffffff, 0 0 0 13px rgb(19 29 51 / 0.1), 0 34px 60px -24px rgb(19 29 51 / 0.42);
+  color: #ffffff;
+  font-weight: 500;
+  margin-bottom: 24px;
+}
+
+:where(:root:not([data-appearance="dark"])) .instance-panel:has(> .instance-info-groups) .node-state-badge {
+  background: #ffffff;
+}
+
+/* 到期提示：琥珀字压到能读清的深度 */
+:where(:root:not([data-appearance="dark"])) .assets-table tbody tr[data-renewal-tone="warning"],
+:where(:root:not([data-appearance="dark"])) .cost-summary-detail-item[data-renewal-tone="warning"] {
+  --assets-renewal-color: var(--status-warning-text);
+}
+
+:where(:root:not([data-appearance="dark"])) .assets-section-head :is(.assets-eyebrow, .assets-count) {
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  :where(:root:not([data-appearance="dark"])) .assets-hero {
+    background:
+      radial-gradient(70% 90% at 88% 0%, rgb(127 156 216 / 0.3), transparent 62%),
+      linear-gradient(140deg, #24489f 0%, #1f3f8f 34%, #142c69 74%, #0f2157 100%);
+  }
+
+  :where(:root:not([data-appearance="dark"])) .assets-section-head {
+    gap: 6px;
+    padding-inline: 0;
+  }
+}

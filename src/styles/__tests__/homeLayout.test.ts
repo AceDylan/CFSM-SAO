@@ -116,4 +116,13 @@ describe("home responsive layout contracts", () => {
     expect(homeCss).toMatch(/\.node-grid-auto \{\s*--node-grid-min: 272px;/);
     expect(nodeGridSource).toContain("var(--node-grid-min, ${minColumnWidth}px)");
   });
+
+  it("嵌入 Hub 时星核不占掉首屏，资产页工具行窄屏可以换行", () => {
+    const all = readFileSync(new URL("../home.css", import.meta.url), "utf8");
+    const width = all.match(/\n\.hub-core \{[\s\S]*?width: clamp\((\d+)px, [\d.]+vw, (\d+)px\)/);
+    expect(Number(width?.[1])).toBeLessThanOrEqual(128);
+    expect(Number(width?.[2])).toBeLessThanOrEqual(168);
+    const assets = readFileSync(new URL("../cost-summary.css", import.meta.url), "utf8");
+    expect(assets).toMatch(/\n\.assets-section-head \{[^}]*flex-wrap: wrap;/);
+  });
 });

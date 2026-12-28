@@ -4043,7 +4043,7 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
   --hub-core-glow: rgb(79 123 240 / 0.2);
   --hub-core-text: #1b2f7a;
   position: relative;
-  width: clamp(168px, 17vw, 228px);
+  width: clamp(120px, 11.5vw, 164px);
   aspect-ratio: 1;
   margin: 0 auto 6px;
   pointer-events: none;
@@ -4157,7 +4157,7 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
 }
 
 .hub-core__read b {
-  font-size: clamp(26px, 2.7vw, 36px);
+  font-size: clamp(23px, 2vw, 29px);
   font-weight: 700;
   line-height: 1;
   letter-spacing: 0.02em;
@@ -4171,8 +4171,9 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
 }
 
 .hub-core__read span {
-  font-size: 10px;
-  letter-spacing: 0.2em;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
   color: var(--hub-core-cyan);
 }
 
@@ -4271,6 +4272,59 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
   margin: 0;
 }
 
+/* 嵌在 Hub 里时外面已有侧栏和线路卡：总览和列表之间、卡片里都收紧，早点看到服务器。 */
+.mao-dashboard-hero.is-deck {
+  margin-bottom: 14px;
+  padding: clamp(10px, 1.4vw, 18px);
+}
+
+.mao-dashboard-hero.is-deck .mao-progress-container {
+  gap: 10px;
+  padding: clamp(12px, 1.2vw, 16px);
+}
+
+.mao-dashboard-hero.is-deck .mao-progress-title {
+  white-space: nowrap;
+}
+
+/* 两栏等高时多出来的高度给最后一块，不留在两块中间。 */
+.mao-dashboard-hero.is-deck .mao-hero-side .mao-progress-container {
+  justify-content: flex-start;
+}
+
+.mao-dashboard-hero.is-deck .mao-hero-side .mao-progress-section {
+  flex: 1 1 auto;
+}
+
+.mao-dashboard-hero.is-deck .domain-watch-row-button {
+  padding-block: 5px;
+  gap: 1px;
+}
+
+/* 列表的标题和排序放一行；「服务器集群」徽标和标题是同一句话，嵌入时不重复。 */
+.mao-dashboard-hero.is-deck ~ .mao-cluster-card {
+  gap: 12px;
+}
+
+.mao-dashboard-hero.is-deck ~ .mao-cluster-card .mao-section-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  margin-bottom: 0;
+}
+
+.mao-dashboard-hero.is-deck ~ .mao-cluster-card .mao-section-top-row {
+  order: 1;
+}
+
+.mao-dashboard-hero.is-deck ~ .mao-cluster-card .mao-badge {
+  display: none;
+}
+
+.mao-dashboard-hero.is-deck ~ .mao-cluster-card :is(.home-controls-bar, .home-region-bar) {
+  margin-bottom: 0;
+}
+
 /* 集群卡片的两张曲线并排且压矮，放不下就只留读数。 */
 .mao-dashboard-hero.is-deck .mao-realtime-charts-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4309,7 +4363,7 @@ button.mao-status-pill:focus-visible { outline: 2px solid currentColor; outline-
     grid-column: 1 / -1;
     order: -1;
     justify-self: center;
-    width: clamp(156px, 22vw, 192px);
+    width: 128px;
   }
 }
 

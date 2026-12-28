@@ -175,7 +175,8 @@
 .assets-section-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   padding: 4px 4px 0;
 }
 

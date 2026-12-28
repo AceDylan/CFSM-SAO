@@ -15,6 +15,9 @@ import { useNodeStoreStatus } from "@/hooks/useNode";
 import { getAdminUrl } from "@/services/cfsm/config";
 import { isHubEmbed, notifyHubReady, requestHubReauth } from "@/services/hubEmbed";
 import { HomeSkeleton } from "./HomeSkeleton";
+
+const SKELETON_SLOW_HINT_MS = 12_000;
+
 export function AppShell() {
   useAppearance();
   useSiteMetadata();
@@ -67,6 +70,16 @@ export function AppShell() {
   const isCheckingHomeData =
     canHydrateHome && !homeStoreStatus.hydrated && !homeStoreStatus.nodeInfoError;
   const isCheckingShell = isCheckingAccess || isCheckingHomeData;
+  const [shellSlow, setShellSlow] = useState(false);
+
+  useEffect(() => {
+    if (!isCheckingShell) {
+      setShellSlow(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShellSlow(true), SKELETON_SLOW_HINT_MS);
+    return () => window.clearTimeout(timer);
+  }, [isCheckingShell]);
 
   useEffect(() => {
     if (isPrivateVisitor) requestHubReauth();
@@ -107,7 +120,22 @@ export function AppShell() {
         <div className="mx-auto w-full max-w-430">
           {isCheckingShell ? (
             isHomeDashboard && !isPrivateVisitor ? (
-              <HomeSkeleton />
+              <>
+                <HomeSkeleton />
+                {shellSlow && (
+                  <div className="shell-slow-notice" role="status">
+                    <span>加载时间较长，请检查网络后刷新重试</span>
+                    <button
+                      type="button"
+                      className="shell-slow-refresh-btn"
+                      onClick={() => window.location.reload()}
+                    >
+                      <RotateCw size={13} aria-hidden="true" />
+                      <span>刷新页面</span>
+                    </button>
+                  </div>
+                )}
+              </>
             ) : (
               <div className="flex min-h-[60vh] items-center justify-center">
                 <Spinner size={24} />

@@ -44,7 +44,7 @@ function boot(path: string, options: {
       servers: { base: string; promise: Promise<unknown> }[];
     } | undefined,
   };
-  const fetch = vi.fn(async (url: string) => ({ ok: true, json: async () => ({ url }) }));
+  const fetch = vi.fn(async (url: string, _init?: RequestInit) => ({ ok: true, json: async () => ({ url }) }));
   runScript(win, doc, local, session, fetch);
   return { root, local, session, fetch, early: win.__EARLY_DATA__ };
 }
@@ -109,9 +109,58 @@ it("首屏同步发起两项预取，保留 __EARLY_DATA__ 的数据结构", asy
   const config = origin + "/api/config";
   const servers = origin + "/api/servers";
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([config, servers]);
+  for (const [, init] of fetch.mock.calls) {
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+  }
   expect(early?.config).toBeInstanceOf(Promise);
   await expect(early?.config).resolves.toEqual({ url: config });
   expect(early?.servers).toHaveLength(1);
   expect(early?.servers[0].base).toBe(origin);
   await expect(early?.servers[0].promise).resolves.toEqual({ base: origin, data: { url: servers } });
+});
+
+it("预取挂起时会在超时后主动中止，不会永久悬空", async () => {
+  vi.useFakeTimers();
+  try {
+    const signals: AbortSignal[] = [];
+    const hangingFetch = vi.fn((_url: string, init?: RequestInit) => {
+      if (init?.signal) signals.push(init.signal);
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      });
+    });
+    const local = storage({});
+    const session = storage({});
+    const root = { dataset: {} as DOMStringMap, style: {} as CSSStyleDeclaration };
+    const doc = {
+      documentElement: root,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => ({}),
+      head: { appendChild: vi.fn() },
+    };
+    const win = {
+      location: new URL("/?hub_theme=light", origin),
+      matchMedia: () => ({ matches: false }),
+      parent: {},
+      __EARLY_DATA__: undefined as {
+        config: Promise<unknown>;
+        servers: { base: string; promise: Promise<{ base: string; error?: unknown }> }[];
+      } | undefined,
+    };
+    runScript(win, doc, local, session, hangingFetch);
+    expect(signals).toHaveLength(2);
+    expect(signals.every((s) => !s.aborted)).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(signals[1]?.aborted).toBe(true);
+    expect(signals[0]?.aborted).toBe(false);
+    await expect(win.__EARLY_DATA__?.servers[0]?.promise).resolves.toMatchObject({ base: origin, error: expect.anything() });
+
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(signals[0]?.aborted).toBe(true);
+    await expect(win.__EARLY_DATA__?.config).resolves.toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchWithTimeout, withTimeoutSignal } from "@/utils/abort";
+import { fetchWithTimeout, raceWithTimeout, withTimeoutSignal } from "@/utils/abort";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -164,6 +164,38 @@ describe("withTimeoutSignal", () => {
     ).rejects.toThrow("failed early");
 
     expect(removeEventListener).toHaveBeenCalledWith("abort", expect.any(Function));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("raceWithTimeout", () => {
+  it("resolves and clears its timer when the promise settles before timeout", async () => {
+    vi.useFakeTimers();
+
+    await expect(raceWithTimeout(Promise.resolve("ok"), 5_000)).resolves.toBe("ok");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("rejects with AbortError when a hung promise exceeds the timeout", async () => {
+    vi.useFakeTimers();
+    const pending = new Promise<string>(() => {});
+    const raced = raceWithTimeout(pending, 5_000);
+
+    const assertion = expect(raced).rejects.toMatchObject({ name: "AbortError" });
+    await vi.advanceTimersByTimeAsync(5_000);
+    await assertion;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("rejects immediately when the upstream signal aborts", async () => {
+    vi.useFakeTimers();
+    const upstream = new AbortController();
+    const pending = new Promise<string>(() => {});
+    const raced = raceWithTimeout(pending, 10_000, upstream.signal);
+
+    const assertion = expect(raced).rejects.toMatchObject({ name: "AbortError" });
+    upstream.abort();
+    await assertion;
     expect(vi.getTimerCount()).toBe(0);
   });
 });

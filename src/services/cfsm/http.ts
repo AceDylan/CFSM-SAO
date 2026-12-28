@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { fetchWithTimeout } from "@/utils/abort";
+import { fetchWithTimeout, raceWithTimeout } from "@/utils/abort";
 import {
   clearJwtToken,
   clearTurnstileCredentials,
@@ -201,7 +201,11 @@ export async function cfsmGet<S extends z.ZodTypeAny>(
     if (earlyConfig) {
       earlyWin.__EARLY_DATA__!.config = null;
       try {
-        const raw = await earlyConfig;
+        const raw = await raceWithTimeout(
+          earlyConfig,
+          options?.timeout ?? DEFAULT_API_TIMEOUT_MS,
+          options?.signal,
+        );
         if (options?.signal?.aborted) {
           throw new DOMException("The operation was aborted.", "AbortError");
         }
@@ -214,7 +218,7 @@ export async function cfsmGet<S extends z.ZodTypeAny>(
         }
       } catch (err) {
         if (options?.signal?.aborted) throw err;
-        // 异常降级至标准请求
+        // 预取超时或异常时降级至带超时的标准请求
       }
     }
   }
@@ -325,7 +329,11 @@ export async function cfsmGetAll<S extends z.ZodTypeAny>(
     if (earlyServers && Array.isArray(earlyServers) && earlyServers.length > 0) {
       earlyWin.__EARLY_DATA__!.servers = null;
       try {
-        const settled = await Promise.all(earlyServers.map((item) => item.promise));
+        const settled = await raceWithTimeout(
+          Promise.all(earlyServers.map((item) => item.promise)),
+          options?.timeout ?? DEFAULT_API_TIMEOUT_MS,
+          options?.signal,
+        );
         if (options?.signal?.aborted) {
           throw new DOMException("The operation was aborted.", "AbortError");
         }
@@ -346,7 +354,7 @@ export async function cfsmGetAll<S extends z.ZodTypeAny>(
         });
       } catch (err) {
         if (options?.signal?.aborted) throw err;
-        // 异常降级至标准请求
+        // 预取超时或异常时降级至带超时的标准请求
       }
     }
   }

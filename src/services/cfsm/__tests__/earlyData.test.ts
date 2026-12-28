@@ -142,4 +142,65 @@ describe("Early Data Prefetching consumption", () => {
     expect(results[0]?.data?.servers[0]?.id).toBe("srv-fresh");
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
+
+  it("falls back to a fresh request when early config prefetch hangs past timeout", async () => {
+    vi.useFakeTimers();
+    (window as unknown as { __EARLY_DATA__?: unknown }).__EARLY_DATA__ = {
+      config: new Promise(() => {}),
+    };
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ sitename: "Recovered Config" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const pending = cfsmGet("/api/config", DummyConfigSchema, { timeout: 1_000 });
+    await vi.advanceTimersByTimeAsync(1_000);
+    const result = await pending;
+
+    expect(result.sitename).toBe("Recovered Config");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("falls back to a fresh request when early servers prefetch hangs past timeout", async () => {
+    vi.useFakeTimers();
+    (window as unknown as { __EARLY_DATA__?: unknown }).__EARLY_DATA__ = {
+      servers: [{ base: window.location.origin, promise: new Promise(() => {}) }],
+    };
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ servers: [{ id: "srv-recovered" }] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const pending = cfsmGetAll("/api/servers", DummyServersSchema, { timeout: 1_000 });
+    await vi.advanceTimersByTimeAsync(1_000);
+    const results = await pending;
+
+    expect(results[0]?.data?.servers[0]?.id).toBe("srv-recovered");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("unblocks a hung early prefetch immediately when caller signal aborts", async () => {
+    (window as unknown as { __EARLY_DATA__?: unknown }).__EARLY_DATA__ = {
+      config: new Promise(() => {}),
+    };
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const controller = new AbortController();
+
+    const pending = cfsmGet("/api/config", DummyConfigSchema, {
+      timeout: 10_000,
+      signal: controller.signal,
+    });
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });

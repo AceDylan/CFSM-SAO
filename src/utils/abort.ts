@@ -74,3 +74,43 @@ export async function fetchWithTimeout(
     cleanup();
   }
 }
+
+function toAbortError(reason: unknown): Error {
+  if (reason instanceof Error) return reason;
+  return new DOMException("The operation was aborted.", "AbortError");
+}
+
+/**
+ * 给已经发出的 Promise（例如首屏内联预取 __EARLY_DATA__）套上超时与上游取消感知，
+ * 避免半开连接永久卡住首屏。
+ */
+export function raceWithTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  upstream?: AbortSignal,
+): Promise<T> {
+  const { signal, cleanup } = createTimeoutSignal([upstream], ms);
+  if (signal.aborted) {
+    cleanup();
+    return Promise.reject(toAbortError(signal.reason));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      cleanup();
+      reject(toAbortError(signal.reason));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        cleanup();
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        cleanup();
+        reject(error);
+      },
+    );
+  });
+}

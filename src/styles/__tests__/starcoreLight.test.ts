@@ -86,4 +86,9 @@ describe("Starcore Light v2", () => {
   it("不新增循环动画、毛玻璃和 !important", () => {
     expect(starcore).not.toMatch(/infinite|!important|backdrop-filter|drop-shadow/);
   });
+
+  it("浅色蓝宝石星核盘面上的状态副标使用高对比浅色，不落回深蓝", () => {
+    const rule = starcore.split("}").find((part) => part.includes(`${LIGHT} .hub-core__read span`));
+    expect(rule).toContain("color: #dbe7ff");
+  });
 });

@@ -295,6 +295,11 @@
   letter-spacing: -0.03em;
 }
 
+/* 蓝宝石深蓝盘面上的状态副标用高对比浅蓝白；告警（is-alert）和待机（is-standby）由更高优先级规则接管。 */
+:where(:root:not([data-appearance="dark"])) .hub-core__read span {
+  color: #dbe7ff;
+}
+
 :where(:root:not([data-appearance="dark"])) .hub-core.is-standby .hub-core__read span {
   color: #c3d0ea;
 }

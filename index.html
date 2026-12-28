@@ -69,24 +69,48 @@
               if (turnstileToken) headers["X-Turnstile-Token"] = turnstileToken;
             }
 
-            const primaryBase = bases[0] || "";
-            // 预取主站 /api/config
-            const configPromise = fetch(primaryBase + "/api/config", {
-              credentials: "include",
-              headers,
-            }).then(r => r.ok ? r.json() : null).catch(() => null);
+            const fetchEarlyJson = (url, timeoutMs, onResponse, onError) => {
+              let timer = null;
+              let signal;
+              if (typeof AbortController === "function" && typeof setTimeout === "function") {
+                const controller = new AbortController();
+                signal = controller.signal;
+                timer = setTimeout(() => controller.abort(), timeoutMs);
+              }
+              const clear = () => {
+                if (timer !== null && typeof clearTimeout === "function") {
+                  clearTimeout(timer);
+                  timer = null;
+                }
+              };
+              const init = signal
+                ? { credentials: "include", headers, signal }
+                : { credentials: "include", headers };
+              return fetch(url, init).then(onResponse).catch(onError).finally(clear);
+            };
 
-            // 预取各站 /api/servers
+            const primaryBase = bases[0] || "";
+            // 预取主站 /api/config（与 http.ts DEFAULT_API_TIMEOUT_MS 对齐，避免半开连接永久挂起）
+            const configPromise = fetchEarlyJson(
+              primaryBase + "/api/config",
+              12000,
+              r => r.ok ? r.json() : null,
+              () => null,
+            );
+
+            // 预取各站 /api/servers（与 wsStore SERVERS_REQUEST_TIMEOUT_MS 对齐）
             const serversPromises = bases.map(base => ({
               base,
-              promise: fetch(base + "/api/servers", {
-                credentials: "include",
-                headers,
-              }).then(async r => {
-                if (!r.ok) return { base, error: new Error(`HTTP ${r.status}`) };
-                const data = await r.json();
-                return { base, data };
-              }).catch(err => ({ base, error: err })),
+              promise: fetchEarlyJson(
+                base + "/api/servers",
+                8000,
+                async r => {
+                  if (!r.ok) return { base, error: new Error(`HTTP ${r.status}`) };
+                  const data = await r.json();
+                  return { base, data };
+                },
+                err => ({ base, error: err }),
+              ),
             }));
 
             window.__EARLY_DATA__ = {

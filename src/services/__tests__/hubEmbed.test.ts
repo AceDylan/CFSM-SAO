@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const setRealtimeHostPaused = vi.fn();
 const applyEmbeddedAppearance = vi.fn();
+const pageUpdate = { isPageIdle: vi.fn(() => true), keepPlace: vi.fn(), resumePlace: vi.fn(), setPageAway: vi.fn() };
+vi.mock("@/services/pageUpdate", () => pageUpdate);
 vi.mock("@/services/wsStore", () => ({ setRealtimeHostPaused }));
 vi.mock("@/hooks/usePreferences", () => ({ applyEmbeddedAppearance }));
 
@@ -19,6 +21,23 @@ describe("hub embed messages", () => {
     expect(setRealtimeHostPaused).toHaveBeenLastCalledWith(true);
     message({ source: "hub", type: "enter" });
     expect(setRealtimeHostPaused).toHaveBeenLastCalledWith(false);
+  });
+
+  it("tells the Hub whether this page is idle, and keeps its place when the Hub reloads", () => {
+    const post = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+    message({ source: "hub", type: "idle", id: 4 });
+    pageUpdate.isPageIdle.mockReturnValueOnce(false);
+    message({ source: "hub", type: "idle", id: 5 });
+    message({ source: "hub", type: "idle", id: "x" });
+    message({ source: "hub", type: "idle", id: 6 }, { origin: "https://evil.example" });
+    expect(post.mock.calls).toEqual([
+      [{ source: "cfsm", type: "idle", id: 4, idle: true }, HUB_ORIGIN],
+      [{ source: "cfsm", type: "idle", id: 5, idle: false }, HUB_ORIGIN],
+    ]);
+    expect(pageUpdate.keepPlace).not.toHaveBeenCalled();
+    message({ source: "hub", type: "reloading" });
+    expect(pageUpdate.keepPlace).toHaveBeenCalledOnce();
+    post.mockRestore();
   });
 
   it("passes every enter / leave through in order, so the last one decides", () => {

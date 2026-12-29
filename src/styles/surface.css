@@ -2510,6 +2510,9 @@
   max-width: calc(100% - 32px);
   padding: 10px 12px 10px 16px;
 }
+.realtime-session-prompt:not(.is-update) ~ .realtime-session-prompt.is-update {
+  display: none;
+}
 
 .ping-line-menu {
   box-sizing: border-box;

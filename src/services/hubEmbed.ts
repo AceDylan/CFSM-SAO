@@ -1,5 +1,6 @@
 import { applyEmbeddedAppearance } from "@/hooks/usePreferences";
 import { answerDesign } from "@/services/hubDesign";
+import { isPageIdle, keepPlace, resumePlace, setPageAway } from "@/services/pageUpdate";
 import { setRealtimeHostPaused } from "@/services/wsStore";
 
 /** 唯一允许嵌入本站的 Bookmark Hub；后端用 frame-ancestors 强制同一个来源。 */
@@ -96,15 +97,22 @@ export function handleHubMessage(event: Pick<MessageEvent, "source" | "origin" |
   if (!data || typeof data !== "object" || data.source !== "hub") return;
   if (data.type === "leave") {
     setRealtimeHostPaused(true);
+    setPageAway(true);
     clearHubEntrance(document.documentElement);
   } else if (data.type === "enter") {
     setRealtimeHostPaused(false);
+    setPageAway(false);
     playHubEntrance();
   } else if (data.type === "theme") {
     const theme = asHubTheme(data.theme);
     if (theme) applyHubTheme(theme);
   } else if (data.type === "beacon" && Number.isSafeInteger(data.id)) {
     void answerBeacon(data.id as number, data.wait, event.origin);
+  } else if (data.type === "idle" && Number.isSafeInteger(data.id)) {
+    // Hub 自己部署后要刷新，框会跟着一起重开：先问这一页空不空闲，真要走了再说一声。
+    window.parent.postMessage({ source: "cfsm", type: "idle", id: data.id, idle: isPageIdle() }, event.origin);
+  } else if (data.type === "reloading") {
+    keepPlace();
   } else if (data.type === "design") {
     const answer = answerDesign(data);
     if (answer) window.parent.postMessage({ source: "cfsm", ...answer }, event.origin);
@@ -126,6 +134,7 @@ export function initHubEmbed() {
   if (!isHubEmbed()) return;
   document.documentElement.dataset.embed = "hub";
   window.addEventListener("message", handleHubMessage);
+  resumePlace();
   const theme = initialTheme();
   if (theme) applyHubTheme(theme);
 }

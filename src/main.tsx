@@ -4,6 +4,7 @@ import "@fontsource-variable/inter";
 import "./styles/index.css";
 import { App } from "./App";
 import { initHubEmbed } from "./services/hubEmbed";
+import { startPageUpdate } from "./services/pageUpdate";
 
 const rootEl = document.getElementById("root");
 if (!rootEl) throw new Error("#root not found");
@@ -11,6 +12,7 @@ const root = rootEl;
 
 async function bootstrap() {
   initHubEmbed();
+  startPageUpdate();
 
   if (
     import.meta.env.DEV &&

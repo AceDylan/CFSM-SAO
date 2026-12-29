@@ -155,6 +155,7 @@ import {
 import {
   type OverviewRatingKind,
 } from "@/utils/overviewRating";
+import { useReloadHold } from "@/services/pageUpdate";
 import { HOME_SORT_FIELDS, HOME_SORT_FIELD_LABELS } from "@/utils/homeSort";
 
 interface BandwidthTierItem {
@@ -1867,6 +1868,8 @@ export function ThemeManage() {
   }, [sourceThemeSettings, draftThemeSettings, draftCostRateApiUrlInvalid, draftMultiPingInvalid]);
   const hasValidChanges = Object.keys(validChanges).length > 0;
   const isDirty = hasValidChanges || draftCostRateApiUrlInvalid || draftMultiPingInvalid;
+
+  useReloadHold(isDirty);
 
   useEffect(() => {
     if (isDirty) setMessage(null);

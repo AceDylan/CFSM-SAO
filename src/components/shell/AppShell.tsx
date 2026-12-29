@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { Lock, WifiOff, RotateCw, ArrowRight } from "lucide-react";
 import { TurnstileGate } from "./TurnstileGate";
+import { PageUpdatePrompt } from "./PageUpdatePrompt";
 import { RealtimeSessionPrompt } from "./RealtimeSessionPrompt";
 import { SiteThemeSyncNotice } from "./SiteThemeSyncNotice";
 import { Spinner } from "@/components/ui/Spinner";
@@ -154,6 +155,7 @@ export function AppShell() {
       </main>
       <RealtimeSessionPrompt />
       <SiteThemeSyncNotice />
+      <PageUpdatePrompt />
     </div>
   );
 }
